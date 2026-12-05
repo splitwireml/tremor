@@ -2,15 +2,31 @@
 
 An ultra-lightweight, native macOS menu bar network seismograph that monitors real-time packet latency, predicts signal drops **before** they happen (such as when a train enters an underground tunnel), tracks session data usage, maps per-room Wi-Fi coverage, and auto-updates quietly in the background.
 
-Built purely in Swift, AppKit, and CoreGraphics (`LSUIElement` accessory app — zero Dock icon, zero Electron/WebView runtime, **~689 KB** stripped binary).
+Built purely in Swift, AppKit, and CoreGraphics (`LSUIElement` accessory app — zero Dock icon, zero Electron/WebView runtime, universal `arm64 + x86_64` macOS binary).
 
 ---
 
 ## Quick Install
 
-**Requirements:** macOS 13 (Ventura) or newer. Building from source requires Xcode Command Line Tools (`xcode-select --install`).
+**Requirements:** macOS 13 (Ventura) or newer.
 
-### Option 1: Build & Install Locally (Recommended Now)
+### Option 1: Homebrew Cask (Recommended)
+
+```bash
+brew tap splitwireml/tap
+brew install --cask tremor
+open -a Tremor
+```
+
+*(Or in one command: `brew install --cask splitwireml/tap/tremor`)*
+
+### Option 2: Direct Download (GitHub Releases)
+
+Download `Tremor-0.1.0-macos.zip` from [GitHub Releases](https://github.com/splitwireml/tremor/releases/latest), unzip, and move `Tremor.app` into `/Applications`.
+
+### Option 3: Build & Install from Source
+
+Requires Xcode Command Line Tools (`xcode-select --install`):
 
 ```bash
 git clone https://github.com/splitwireml/tremor.git
@@ -24,15 +40,6 @@ Or build into `dist/Tremor.app` without touching `/Applications`:
 ```bash
 ./scripts/build-app.sh
 open dist/Tremor.app
-```
-
-### Option 2: Homebrew Cask (After First Release Is Published)
-
-> **Status:** Automated Homebrew publishing is intentionally held until `v0.1.0` is visually verified and tagged on GitHub Releases. Once published, install via:
-
-```bash
-brew tap splitwireml/tap
-brew install --cask tremor
 ```
 
 ---
@@ -129,7 +136,7 @@ Click **Room Map** in the popover footer (or press `⌘M` from the menu) to trac
 │       ├── OnboardingWindowController.swift
 │       ├── AppUpdater.swift
 │       └── main.swift
-├── Tests/TremorCoreTests/             # Swift Testing suite (7 suites, 38 tests)
+├── Tests/TremorCoreTests/             # Swift Testing suite (8 suites, 51 tests)
 ├── scripts/
 │   ├── build-app.sh                   # Release build, Info.plist, iconset, codesign
 │   ├── generate-icons.swift           # Renders AppIcon.icns via CoreGraphics + iconutil

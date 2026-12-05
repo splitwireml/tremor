@@ -35,7 +35,12 @@ fi
 echo "==> Building Tremor release binary..."
 if [ "$UNIVERSAL" = true ]; then
   swift build -c release --arch arm64 --arch x86_64 --product Tremor "${SWIFT_EXTRA_FLAGS[@]}"
-  BIN_PATH="$BUILD_DIR/apple/Products/Release/Tremor"
+  SHOW_BIN="$(swift build -c release --arch arm64 --arch x86_64 --product Tremor --show-bin-path "${SWIFT_EXTRA_FLAGS[@]}")"
+  if [ -f "$SHOW_BIN/Tremor" ]; then
+    BIN_PATH="$SHOW_BIN/Tremor"
+  else
+    BIN_PATH="$BUILD_DIR/apple/Products/Release/Tremor"
+  fi
 else
   swift build -c release --product Tremor "${SWIFT_EXTRA_FLAGS[@]}"
   BIN_PATH="$(swift build -c release --product Tremor --show-bin-path "${SWIFT_EXTRA_FLAGS[@]}")/Tremor"

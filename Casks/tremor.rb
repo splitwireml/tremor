@@ -1,6 +1,6 @@
 cask "tremor" do
   version "0.1.0"
-  sha256 :no_check # Replace with `shasum -a 256 dist/Tremor-0.1.0-macos.zip` when publishing a GitHub release
+  sha256 "6e5e9d374c8d96c26efa3a101c738aea26af981dc5f3c614915de4e332801975"
 
   url "https://github.com/splitwireml/tremor/releases/download/v#{version}/Tremor-#{version}-macos.zip"
   name "Tremor"
@@ -12,6 +12,7 @@ cask "tremor" do
   app "Tremor.app"
 
   zap trash: [
+    "~/Library/Application Support/Tremor",
     "~/Library/Preferences/com.tremor.network-seismograph.plist",
   ]
 end
