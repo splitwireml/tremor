@@ -24,24 +24,35 @@ final class HeatMapWindowController: NSWindowController {
     private let removeSpotButton = NSButton(title: "Remove", target: nil, action: nil)
     private let baselineDetailLabel = NSTextField(labelWithString: "")
 
+    private struct PopupEntry: Equatable {
+        let ssid: String
+        let title: String
+    }
+
     private var pendingPosition: CGPoint = CGPoint(x: 0.5, y: 0.5)
+    private var cachedPopupEntries: [PopupEntry] = []
+    private var isSSIDMenuOpen: Bool = false
 
     init(controller: MonitorController) {
         self.controller = controller
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 530),
-            styleMask: [.titled, .closable, .utilityWindow],
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 540),
+            styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        panel.title = "Tremor · Home Wi-Fi Heat Map"
-        panel.isFloatingPanel = false
-        panel.isReleasedWhenClosed = false
-        panel.center()
+        window.title = "Tremor · Home Wi-Fi Heat Map"
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.center()
 
-        super.init(window: panel)
-        buildUI(in: panel)
+        super.init(window: window)
+        buildUI(in: window)
         refreshUI()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     required init?(coder: NSCoder) {
@@ -61,21 +72,35 @@ final class HeatMapWindowController: NSWindowController {
         let profiles = store.sortedProfiles
         let activeSSID = controller.selectedHeatMapSSID
 
-        // Sync SSID popup
-        ssidPopup.removeAllItems()
-        if profiles.isEmpty {
-            ssidPopup.addItem(withTitle: "No Wi-Fi SSID detected yet")
-            ssidPopup.isEnabled = false
-        } else {
-            ssidPopup.isEnabled = true
-            for profile in profiles {
-                let tag = profile.isOptedIn ? "✓ " : ""
-                ssidPopup.addItem(withTitle: "\(tag)\(profile.ssid)")
-                ssidPopup.lastItem?.representedObject = profile.ssid
+        // Sync SSID popup only when menu is not open and items/selection actually changed
+        if !isSSIDMenuOpen && RunLoop.current.currentMode != .eventTracking {
+            let desiredEntries = profiles.map {
+                PopupEntry(ssid: $0.ssid, title: ($0.isOptedIn ? "✓ " : "") + $0.ssid)
             }
-            if let activeSSID,
-               let idx = profiles.firstIndex(where: { $0.ssid == activeSSID }) {
-                ssidPopup.selectItem(at: idx)
+            if desiredEntries != cachedPopupEntries || (desiredEntries.isEmpty && ssidPopup.numberOfItems == 0) {
+                ssidPopup.removeAllItems()
+                if desiredEntries.isEmpty {
+                    ssidPopup.addItem(withTitle: "No Wi-Fi SSID detected yet")
+                    ssidPopup.isEnabled = false
+                } else {
+                    ssidPopup.isEnabled = true
+                    for entry in desiredEntries {
+                        let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
+                        item.representedObject = entry.ssid
+                        ssidPopup.menu?.addItem(item)
+                    }
+                }
+                cachedPopupEntries = desiredEntries
+            }
+
+            if !desiredEntries.isEmpty {
+                if let activeSSID,
+                   let idx = profiles.firstIndex(where: { $0.ssid == activeSSID }),
+                   ssidPopup.indexOfSelectedItem != idx {
+                    ssidPopup.selectItem(at: idx)
+                } else if ssidPopup.indexOfSelectedItem < 0 {
+                    ssidPopup.selectItem(at: 0)
+                }
             }
         }
 
@@ -161,12 +186,27 @@ final class HeatMapWindowController: NSWindowController {
         }
     }
 
-    private func buildUI(in panel: NSPanel) {
+    private func buildUI(in window: NSWindow) {
         let effect = NSVisualEffectView()
         effect.material = .windowBackground
         effect.state = .active
         effect.blendingMode = .behindWindow
-        panel.contentView = effect
+        window.contentView = effect
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSSIDMenuWillOpen),
+            name: NSPopUpButton.willPopUpNotification,
+            object: ssidPopup
+        )
+        if let menu = ssidPopup.menu {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleSSIDMenuDidClose),
+                name: NSMenu.didEndTrackingNotification,
+                object: menu
+            )
+        }
 
         let rootStack = NSStackView()
         rootStack.orientation = .vertical
@@ -308,8 +348,27 @@ final class HeatMapWindowController: NSWindowController {
 
     // MARK: - Actions
 
+    @objc private func handleSSIDMenuWillOpen() {
+        isSSIDMenuOpen = true
+    }
+
+    @objc private func handleSSIDMenuDidClose() {
+        isSSIDMenuOpen = false
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshUI()
+        }
+    }
+
     @objc private func handleSSIDChanged() {
-        if let ssid = ssidPopup.selectedItem?.representedObject as? String {
+        let resolvedSSID: String?
+        if let rep = ssidPopup.selectedItem?.representedObject as? String {
+            resolvedSSID = rep
+        } else {
+            let idx = ssidPopup.indexOfSelectedItem
+            resolvedSSID = (idx >= 0 && idx < cachedPopupEntries.count) ? cachedPopupEntries[idx].ssid : nil
+        }
+
+        if let ssid = resolvedSSID {
             controller.selectHeatMapSSID(ssid)
             refreshUI()
         }
@@ -322,8 +381,9 @@ final class HeatMapWindowController: NSWindowController {
     }
 
     @objc private func handleToggleAddSSID() {
-        addSSIDRow.isHidden.toggle()
-        if !addSSIDRow.isHidden {
+        let willShow = addSSIDRow.isHidden
+        setAddSSIDRowVisible(willShow)
+        if willShow {
             window?.makeFirstResponder(newSSIDField)
         }
     }
@@ -333,8 +393,19 @@ final class HeatMapWindowController: NSWindowController {
         guard !name.isEmpty else { return }
         controller.addAndSelectSSID(name)
         newSSIDField.stringValue = ""
-        addSSIDRow.isHidden = true
+        setAddSSIDRowVisible(false)
         refreshUI()
+    }
+
+    private func setAddSSIDRowVisible(_ visible: Bool) {
+        guard addSSIDRow.isHidden == visible else { return }
+        addSSIDRow.isHidden = !visible
+        guard let window else { return }
+        var frame = window.frame
+        let delta: CGFloat = visible ? 30 : -30
+        frame.origin.y -= delta
+        frame.size.height += delta
+        window.setFrame(frame, display: true, animate: false)
     }
 
     @objc private func handleDetectSSIDClick() {
