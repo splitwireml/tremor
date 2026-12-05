@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var popover: NSPopover!
     private var popoverViewController: PopoverViewController!
     private var heatMapWindowController: HeatMapWindowController?
+    private var onboardingWindowController: OnboardingWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
@@ -33,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popoverViewController.onOpenHeatMap = { [weak self] in
             self?.menuOpenHeatMap()
         }
+        popoverViewController.onOpenOnboarding = { [weak self] in
+            self?.showOnboarding(force: true)
+        }
 
         controller.onUpdate = { [weak self] in
             self?.refreshStatusBar()
@@ -42,10 +46,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             if self?.heatMapWindowController?.window?.isVisible == true {
                 self?.heatMapWindowController?.refreshUI()
             }
+            if self?.onboardingWindowController?.window?.isVisible == true {
+                self?.onboardingWindowController?.refreshLiveState()
+            }
         }
 
         refreshStatusBar()
         controller.start()
+
+        if !controller.settings.hasCompletedOnboarding {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.showOnboarding(force: false)
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -63,7 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func syncUserInteractionFlag(popoverShown: Bool? = nil) {
         let pShown = popoverShown ?? popover.isShown
         let hShown = heatMapWindowController?.window?.isVisible ?? false
-        controller.isUserInteracting = pShown || hShown
+        let oShown = onboardingWindowController?.window?.isVisible ?? false
+        controller.isUserInteracting = pShown || hShown || oShown
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
@@ -165,6 +179,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         heatMapItem.target = self
         menu.addItem(heatMapItem)
 
+        let guideItem = NSMenuItem(title: "Welcome Guide...", action: #selector(menuOpenOnboarding), keyEquivalent: "")
+        guideItem.target = self
+        menu.addItem(guideItem)
+
         let updateItem = NSMenuItem(title: "Check for Updates...", action: #selector(menuCheckForUpdates), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
@@ -221,6 +239,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         controller.isUserInteracting = true
         heatMapWindowController?.showWindowAndRefresh()
+    }
+
+    @objc private func menuOpenOnboarding() {
+        showOnboarding(force: true)
+    }
+
+    private func showOnboarding(force: Bool) {
+        guard force || !controller.settings.hasCompletedOnboarding else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        if onboardingWindowController == nil {
+            let wc = OnboardingWindowController(controller: controller)
+            wc.onFinish = { [weak self] in
+                self?.onboardingWindowController = nil
+                self?.syncUserInteractionFlag()
+            }
+            wc.onOpenHeatMap = { [weak self] in
+                self?.menuOpenHeatMap()
+            }
+            if let win = wc.window {
+                NotificationCenter.default.addObserver(
+                    forName: NSWindow.willCloseNotification,
+                    object: win,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.onboardingWindowController = nil
+                        self?.syncUserInteractionFlag()
+                    }
+                }
+            }
+            onboardingWindowController = wc
+        }
+        controller.isUserInteracting = true
+        onboardingWindowController?.showAndReset()
     }
 
     @objc private func menuCheckForUpdates() {

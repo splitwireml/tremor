@@ -70,6 +70,7 @@ final class MonitorController {
     private var memoryTickCounter: Int = 0
     private var healthBucketTickCounter: Int = 0
     private var heatMapDirtyFromTicks: Bool = false
+    private var lastDetectedLiveSSID: String?
 
     init() {
         let loadedSettings = Self.loadSettings()
@@ -429,7 +430,10 @@ final class MonitorController {
         if let ssid = reading?.ssid, !ssid.isEmpty {
             let wasKnown = (heatMapStore.profiles[ssid] != nil)
             heatMapStore.registerSeenSSID(ssid)
-            if selectedHeatMapSSID == nil {
+            if ssid != lastDetectedLiveSSID {
+                lastDetectedLiveSSID = ssid
+                selectedHeatMapSSID = ssid
+            } else if selectedHeatMapSSID == nil {
                 selectedHeatMapSSID = ssid
             }
             if !wasKnown {
@@ -439,6 +443,10 @@ final class MonitorController {
         } else if selectedHeatMapSSID == nil {
             selectedHeatMapSSID = heatMapStore.sortedProfiles.first?.ssid
         }
+    }
+
+    func completeOnboarding() {
+        updateSettings { $0.hasCompletedOnboarding = true }
     }
 
     func selectHeatMapSSID(_ ssid: String) {
@@ -459,6 +467,16 @@ final class MonitorController {
         heatMapStore.setOptIn(ssid: ssid, enabled: enabled)
         Self.saveHeatMapStore(heatMapStore)
         onUpdate?()
+    }
+
+    func addQuickRoomAndSample(ssid: String, name: String) {
+        let slots: [(Double, Double)] = [
+            (0.24, 0.28), (0.76, 0.28), (0.24, 0.72), (0.76, 0.72),
+            (0.50, 0.50), (0.50, 0.22), (0.50, 0.78), (0.18, 0.50), (0.82, 0.50)
+        ]
+        let existingCount = heatMapStore.profiles[ssid]?.spots.count ?? 0
+        let slot = slots[existingCount % slots.count]
+        addAndSampleRoomSpot(ssid: ssid, name: name, x: slot.0, y: slot.1)
     }
 
     func addAndSampleRoomSpot(ssid: String, name: String, x: Double, y: Double) {

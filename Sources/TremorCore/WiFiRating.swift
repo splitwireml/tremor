@@ -106,6 +106,7 @@ public struct RoomRating: Sendable, Equatable, Identifiable {
 
 public struct WiFiRating: Sendable, Equatable {
     public let ssid: String
+    public let isRated: Bool
     public let overallScore: Int
     public let grade: WiFiGrade
     public let coverageScore: Int
@@ -124,6 +125,7 @@ public struct WiFiRating: Sendable, Equatable {
 
     public init(
         ssid: String,
+        isRated: Bool = true,
         overallScore: Int,
         grade: WiFiGrade,
         coverageScore: Int,
@@ -141,6 +143,7 @@ public struct WiFiRating: Sendable, Equatable {
         summary: String
     ) {
         self.ssid = ssid
+        self.isRated = isRated
         self.overallScore = overallScore
         self.grade = grade
         self.coverageScore = coverageScore
@@ -286,6 +289,7 @@ public enum WiFiRatingEngine {
 
         let summary = buildSummary(
             roomCount: roomCount,
+            totalSamples: totalSamples,
             confidence: confidence,
             bestRoom: bestRoom,
             weakestRoom: weakestRoom,
@@ -294,6 +298,7 @@ public enum WiFiRatingEngine {
 
         return WiFiRating(
             ssid: profile.ssid,
+            isRated: totalSamples > 0,
             overallScore: overallScore,
             grade: grade,
             coverageScore: coverageScore,
@@ -429,13 +434,14 @@ public enum WiFiRatingEngine {
 
     private static func buildSummary(
         roomCount: Int,
+        totalSamples: Int,
         confidence: RatingConfidenceLevel,
         bestRoom: RoomRating?,
         weakestRoom: RoomRating?,
         stabilityScore: Int
     ) -> String {
-        if roomCount == 0 {
-            return "Add rooms on the map to score coverage"
+        if roomCount == 0 || totalSamples == 0 {
+            return "Tap a room below to log your first signal sample"
         }
         if let best = bestRoom, let weak = weakestRoom, best.id != weak.id, best.score - weak.score >= 12 {
             return "Strongest in \(best.name) (\(best.grade.rawValue)); weakest in \(weak.name) (\(weak.grade.rawValue))"

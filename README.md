@@ -72,13 +72,13 @@ Tremor is designed to stay invisible on metered links and mobile hotspots:
 - Click **Speed Test** to run an on-demand ~8-second benchmark (**4s** multi-stream download + **4s** multi-stream upload) with a live progress bar.
 - Uses `ThroughputWindow` to exclude the initial `0.6s` TCP slow-start / TLS handshake warmup ramp so readouts reflect true steady-state average Mbps. Never runs automatically in the background.
 
-### 6. Opt-In Per-SSID Home Wi-Fi Heat Map, Evolving Wi-Fi Score & 14-Day Baselines
-Click **Room Map** in the popover footer (or press `⌘M` from the menu) to map Wi-Fi quality across rooms in your home and build an evolving network score over time:
-- **Strictly Opt-In Per SSID**: Every detected or saved network starts with **Opt in for this SSID** unchecked (`false`) so mobile hotspots and travel Wi-Fi never pollute your home baselines or rating.
-- **Interactive Floor-Plan Canvas & Room Grades**: Select an opted-in SSID, click anywhere on the room grid to place a target, enter a room name (e.g., *Living Room*, *Office*), and click **Pin & Sample** to record live `CoreWLAN` metrics (`RSSI dBm`, `2.4 / 5 / 6 GHz` band, PHY link rate), RTT, and optional Speed Test throughput. Drag pins anytime to rearrange rooms, with each pin displaying its evolving letter grade (`A+`–`F`).
-- **Time-Maturing Wi-Fi Score (`0–100`, `A+`–`F`)**: Continuously grades your opted-in SSID across four pillars — **Coverage (30%)**, **Stability (30%)** from passive hourly health buckets recorded as Tremor probes, **Signal (20%)**, and **Speed/RTT (20%)** — while tracking confidence progression (**New** → **Learning** → **Reliable** → **Established**), **Improving / Steady / Declining** 48h trends, and your strongest/weakest room. The active SSID's grade also appears right on the **Room Map** footer button.
+### 6. Opt-In Per-SSID Home Wi-Fi Room Heat Map, Evolving Wi-Fi Score & 14-Day Baselines
+Click **Room Map** in the popover footer (or press `⌘M` from the menu) to track Wi-Fi quality across rooms in your home and build an evolving network score over time:
+- **Strictly Opt-In Per SSID**: Every detected or saved network starts with **Track Wi-Fi** unchecked (`false`) so mobile hotspots and travel Wi-Fi never pollute your home baselines or rating.
+- **Room Heat Tiles & Optional Floor Map**: In **Rooms** mode, tap 1-click quick-add chips (*Living Room*, *Office*, *Bedroom*, *Kitchen*, *Router*) or add any custom room to view heat-colored cards with live `CoreWLAN` metrics (`RSSI dBm`, `2.4 / 5 / 6 GHz` band, PHY link rate), RTT, Speed Test throughput, and room grades (`A+`–`F`). Switch to **Floor Map** anytime if you want to drag room pins spatially.
+- **Time-Maturing Wi-Fi Score (`0–100`, `A+`–`F`)**: Click the Wi-Fi Score card to expand its 4-pillar breakdown — **Coverage (30%)**, **Stability (30%)** from passive hourly health buckets, **Signal (20%)**, and **Speed/RTT (20%)** — while tracking confidence progression (**New** → **Learning** → **Reliable** → **Established**), **Improving / Steady / Declining** 48h trends, and your strongest/weakest room.
 - **14-Day Rolling Baselines & Anomaly Alerts**: Stores up to 14 days of history per room locally in `~/Library/Application Support/Tremor/wifi-heatmap.json`. Once a room reaches 6+ samples, Tremor alerts you (`Unusual drop in <Room>`) if signal or speed regresses sharply compared to that room's 14-day median.
-- **macOS Privacy Behavior**: macOS does not provide indoor room-level GPS and redacts live Wi-Fi SSID names unless Location access is granted. Tremor never requests Location at startup; clicking **Unlock SSID / Save GPS** inside **Room Map** lazily requests optional `When In Use` Location permission to read live SSIDs and attach optional latitude/longitude coordinates to room pins (or you can add any SSID manually with **+ Add SSID**).
+- **Guided 3-Step Onboarding & Privacy**: First launch opens a lightweight 3-step **Welcome Guide** (re-openable anytime from **Settings → Guide** or **Right-Click → Welcome Guide…**) with expandable drill-down explanations covering drop prediction, ~120 KB/hr ping overhead, and macOS Location/SSID privacy. You can also add custom networks directly from the bottom of the Wi-Fi dropdown (**Add network manually…**).
 
 ### 7. Lightweight Auto-Updater & Quiet Self-Restart
 - Checks GitHub Releases (`https://api.github.com/repos/splitwireml/tremor/releases/latest`) 30 seconds after launch and every **6 hours** using conditional `If-None-Match` (`ETag` / `304`) requests so unchanged checks transfer zero release payload.
@@ -125,6 +125,7 @@ Click **Room Map** in the popover footer (or press `⌘M` from the menu) to map 
 │       ├── NotificationManager.swift
 │       ├── WiFiMonitor.swift
 │       ├── HeatMapWindowController.swift
+│       ├── OnboardingWindowController.swift
 │       ├── AppUpdater.swift
 │       └── main.swift
 ├── Tests/TremorCoreTests/             # Swift Testing suite (7 suites, 38 tests)

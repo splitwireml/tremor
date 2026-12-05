@@ -211,6 +211,7 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
     public var soundEnabled: Bool
     public var alertCooldownSeconds: Double
     public var autoUpdateEnabled: Bool
+    public var hasCompletedOnboarding: Bool
 
     public static let presetHosts: [HostPreset] = [
         HostPreset(label: "1.1.1.1 (Cloudflare)", host: "1.1.1.1"),
@@ -227,7 +228,8 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         alertStyle: .floatingToast,
         soundEnabled: true,
         alertCooldownSeconds: 45.0,
-        autoUpdateEnabled: true
+        autoUpdateEnabled: true,
+        hasCompletedOnboarding: false
     )
 
     public init(
@@ -239,7 +241,8 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         alertStyle: AlertStyle,
         soundEnabled: Bool,
         alertCooldownSeconds: Double,
-        autoUpdateEnabled: Bool = true
+        autoUpdateEnabled: Bool = true,
+        hasCompletedOnboarding: Bool = false
     ) {
         self.targetHost = targetHost
         self.probeMode = probeMode
@@ -250,6 +253,7 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         self.soundEnabled = soundEnabled
         self.alertCooldownSeconds = alertCooldownSeconds
         self.autoUpdateEnabled = autoUpdateEnabled
+        self.hasCompletedOnboarding = hasCompletedOnboarding
     }
 
     public init(from decoder: Decoder) throws {
@@ -264,6 +268,7 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         self.soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? defaults.soundEnabled
         self.alertCooldownSeconds = try container.decodeIfPresent(Double.self, forKey: .alertCooldownSeconds) ?? defaults.alertCooldownSeconds
         self.autoUpdateEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? defaults.autoUpdateEnabled
+        self.hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? defaults.hasCompletedOnboarding
     }
 }
 

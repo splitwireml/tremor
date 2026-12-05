@@ -6,6 +6,7 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let controller: MonitorController
     var onLayoutChange: ((CGSize) -> Void)?
     var onOpenHeatMap: (() -> Void)?
+    var onOpenOnboarding: (() -> Void)?
 
     private let popoverWidth: CGFloat = 338
     private var settingsExpanded = false
@@ -69,6 +70,7 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let testAlertButton = NSButton(title: "Test Alert", target: nil, action: nil)
     private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "Auto-Update", target: nil, action: nil)
     private let checkUpdateButton = NSButton(title: "Check Updates", target: nil, action: nil)
+    private let guideButton = NSButton(title: "Guide", target: nil, action: nil)
     private let updateStatusLabel = NSTextField(labelWithString: "")
 
     // Footer
@@ -291,7 +293,7 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
             : "-- MB"
         footerMetaLabel.stringValue = "\(controller.activeInterfaceLabel) · \(controller.activeMethod.displayName) · \(memString)"
 
-        if let rating = controller.currentSSIDRating {
+        if let rating = controller.currentSSIDRating, rating.isRated {
             heatMapButton.title = "Room Map · \(rating.grade.rawValue)"
             heatMapButton.toolTip = "\(rating.ssid): \(rating.overallScore)/100 (\(rating.grade.rawValue)) · \(rating.confidence.rawValue)\n\(rating.summary)"
         } else {
@@ -793,10 +795,16 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         checkUpdateButton.target = self
         checkUpdateButton.action = #selector(handleCheckUpdateClick)
 
+        guideButton.bezelStyle = .rounded
+        guideButton.controlSize = .small
+        guideButton.target = self
+        guideButton.action = #selector(handleOpenGuideClick)
+        guideButton.toolTip = "Reopen Tremor Welcome & Setup Guide"
+
         let updateSpacer = NSView()
         updateSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let updateRow = NSStackView(views: [autoUpdateCheckbox, updateSpacer, checkUpdateButton])
+        let updateRow = NSStackView(views: [autoUpdateCheckbox, updateSpacer, guideButton, checkUpdateButton])
         updateRow.orientation = .horizontal
         updateRow.alignment = .centerY
         updateRow.spacing = 8
@@ -993,6 +1001,10 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func handleHeatMapClick() {
         onOpenHeatMap?()
+    }
+
+    @objc private func handleOpenGuideClick() {
+        onOpenOnboarding?()
     }
 
     @objc private func handleTargetPresetChanged() {

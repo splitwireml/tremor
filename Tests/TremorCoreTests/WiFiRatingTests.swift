@@ -267,4 +267,52 @@ struct WiFiRatingTests {
         #expect(profile?.healthBuckets.isEmpty == true)
         #expect(profile?.spots.isEmpty == true)
     }
+
+    @Test("WiFiRating marks zero room samples as unrated and flips to rated after first sample")
+    func zeroSamplesIsUnratedUntilFirstRoomSample() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var store = WiFiHeatMapStore()
+        store.setOptIn(ssid: "GalaxicoDeco", enabled: true, at: now)
+        _ = store.recordNetworkHealthTick(ssid: "GalaxicoDeco", state: .stable, at: now)
+
+        let emptyRating = WiFiRatingEngine.evaluate(profile: store.profiles["GalaxicoDeco"]!, store: store, now: now)!
+        #expect(emptyRating.isRated == false)
+        #expect(emptyRating.summary.contains("Tap a room below"))
+
+        let office = store.addSpot(ssid: "GalaxicoDeco", name: "Office", x: 0.3, y: 0.4, at: now)
+        _ = store.recordMeasurement(
+            ssid: "GalaxicoDeco",
+            spotID: office.id,
+            measurement: RoomMeasurement(
+                timestamp: now,
+                rssiDbm: -45,
+                latencyMs: 12,
+                downloadMbps: 150,
+                linkRateMbps: 540,
+                qualityScore: 95
+            ),
+            now: now
+        )
+        let sampledRating = WiFiRatingEngine.evaluate(profile: store.profiles["GalaxicoDeco"]!, store: store, now: now)!
+        #expect(sampledRating.isRated == true)
+    }
+
+    @Test("Backwards-compatible MonitorSettings decoding defaults hasCompletedOnboarding to false")
+    func monitorSettingsOnboardingDecodeDefault() throws {
+        let legacyJSON = """
+        {
+          "targetHost": "1.1.1.1",
+          "probeMode": "auto",
+          "intervalSeconds": 1.0,
+          "sensitivity": "balanced",
+          "menuBarDisplayMode": "sparklineAndMs",
+          "alertStyle": "floatingToast",
+          "soundEnabled": true,
+          "alertCooldownSeconds": 45.0
+        }
+        """
+        let decoded = try JSONDecoder().decode(MonitorSettings.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.hasCompletedOnboarding == false)
+        #expect(decoded.autoUpdateEnabled == true)
+    }
 }
