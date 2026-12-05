@@ -1,57 +1,166 @@
 # Tremor
 
-An ultra-lightweight native macOS menu bar network seismograph that detects latency spikes, rising RTT slopes, jitter bursts, and early packet loss — alerting you **before** your connection drops (for example, right as a metro train enters an underground tunnel segment).
+An ultra-lightweight, native macOS menu bar network seismograph that monitors real-time packet latency, predicts signal drops **before** they happen (such as when a train enters an underground tunnel), tracks session data usage, maps per-room Wi-Fi coverage, and auto-updates quietly in the background.
 
-## Highlights
+Built purely in Swift, AppKit, and CoreGraphics (`LSUIElement` accessory app — zero Dock icon, zero Electron/WebView runtime, **~689 KB** stripped binary).
 
-- **Menu-Bar-Only (`LSUIElement`)**: Lives quietly in your macOS top bar with no Dock icon and a native Swift + AppKit + CoreGraphics footprint (~12–22 MB RSS, <0.2% CPU).
-- **Zero Subprocess Overhead**: Probes directly over non-privileged Darwin `SOCK_DGRAM` `IPPROTO_ICMP` sockets with automatic TCP port-443 handshake fallback (when a captive or restricted Wi-Fi network blocks ICMP).
-- **Predictive Drop Seismograph**: Computes rolling past baseline, current-vs-baseline delta (`Δ`), linear latency slope, RFC 3550 jitter, and sliding packet loss inside a fixed-capacity 120-sample ring buffer.
-- **Single-Channel Early Warnings**: Non-activating frosted HUD toast (`Tremor HUD`) or macOS Notification Center (`macOS Banner`) with cooldown gating so duplicate alerts never fire together.
-- **On-Demand Speed Test & Tunnel Simulator**: Click **Speed Test** for an 8-second steady-state download & upload benchmark (warm-up excluded, never runs in the background), or click **Simulate Tunnel** to preview the underground drop-warning workflow anytime.
-- **Opt-In Per-SSID Home Wi-Fi Heat Map**: Click **Room Map** to map rooms per opted-in Wi-Fi SSID (OFF by default so mobile hotspots are excluded), sample RSSI/latency/speed, and receive anomaly alerts against a rolling 14-day room baseline.
-- **Lightweight Auto-Updater**: Checks GitHub Releases via conditional `ETag`/`304` requests, verifies SHA-256 + code signature, and quietly swaps & restarts `Tremor.app` when idle (can be toggled or checked manually in **Settings**).
-- **Negligible Background Data Footprint**: Sends tiny 20-byte ICMP echo payloads (~80 B IP-layer round-trip = ~288 KB/hour at 1s cadence), automatically suspends probes when offline or during Mac sleep, and displays **Tremor only** consumption separately inside the **DATA SESSION** card.
-- **Session Data Usage Tracker**: Tracks active interface consumption (`B` → `KB` → `MB` → `GB` auto-scaling) alongside Tremor's own ping & speed-test bytes with **Start / Stop / Reset** session timer controls.
-- **Scalable Vector Iconography**: Custom SVG mark (`Assets/TremorIcon.svg`) and CoreGraphics live sparkline rendered crisply across Retina and light/dark menu bars.
+---
 
-## Build & Run Locally
+## Quick Install
 
-Requirements: macOS 13 (Ventura) or newer and Apple Swift toolchain / Command Line Tools.
+**Requirements:** macOS 13 (Ventura) or newer. Building from source requires Xcode Command Line Tools (`xcode-select --install`).
+
+### Option 1: Build & Install Locally (Recommended Now)
 
 ```bash
-# Run unit tests
-swift test
+git clone https://github.com/splitwireml/tremor.git
+cd tremor
+./scripts/install-local.sh
+open -a Tremor
+```
 
-# Build signed Tremor.app into dist/Tremor.app
+Or build into `dist/Tremor.app` without touching `/Applications`:
+
+```bash
 ./scripts/build-app.sh
-
-# Launch menu bar widget
 open dist/Tremor.app
 ```
 
-To copy into `/Applications/Tremor.app`:
+### Option 2: Homebrew Cask (After First Release Is Published)
+
+> **Status:** Automated Homebrew publishing is intentionally held until `v0.1.0` is visually verified and tagged on GitHub Releases. Once published, install via:
 
 ```bash
-./scripts/install-local.sh
+brew tap splitwireml/tap
+brew install --cask tremor
 ```
 
-## Homebrew Packaging & Distribution (Held Until Verified)
+---
 
-Tremor includes a draft Homebrew Cask template in `Casks/tremor.rb` and release script `scripts/package-release.sh`. Automated Homebrew tap publishing is **disabled** until you test and visually inspect a release build:
+## Features
 
-1. Build a universal (`arm64` + `x86_64`) release archive and print its SHA-256:
+### 1. Live Menu Bar Seismograph & Predictive Drop Warnings
+- **Menu Bar Readout**: Displays a crisp CoreGraphics vector sparkline + live monospaced RTT (`ms`) directly in the macOS top bar, or switchable **Icon + ms** / **Icon Only** modes derived from [`Assets/TremorIcon.svg`](Assets/TremorIcon.svg). Turns amber on **Tremor** and coral-red on **Drop Imminent** / **Offline**.
+- **Zero-Subprocess Packet Prober**: Sends minimal 20-byte ICMP echo payloads over non-privileged Darwin `SOCK_DGRAM` `IPPROTO_ICMP` sockets (`NetworkProber`) with automatic TCP port-443 handshake fallback on restrictive Wi-Fi networks and instant offline detection via `NWPathMonitor`.
+- **Early Drop Prediction**: Tracks a fixed-capacity 120-sample `RingBuffer` comparing live RTT against the rolling past baseline (`Δ ms`), linear latency slope (`ms/sample`), RFC 3550 jitter, and sliding packet loss. Alerts trigger as latency starts climbing rather than waiting for complete connection blackout.
+- **Built-In Tunnel Demo**: Click **Simulate Tunnel** inside the popover (or right-click the menu bar icon) to replay a 20-tick metro tunnel fade → blackout → recovery sequence and preview alerts anytime.
 
-   ```bash
-   ./scripts/package-release.sh --universal
-   ```
+### 2. Single-Channel Notifications (`Tremor HUD` / `macOS Banner`)
+- **No Duplicate Alerts**: Delivers through a single chosen channel in **Settings → Alerts**:
+  - **Tremor HUD** *(default)*: Sleek, non-activating frosted floating banner anchored just under the menu bar with 2-line word wrapping and auto-dismiss.
+  - **macOS Banner**: Uses native `UNUserNotificationCenter` banners when authorized, falling back to `Tremor HUD` only if macOS notification permissions are denied.
+  - **Silent**: Suppresses popups while keeping visual menu bar indicators active.
+- Cooldown gating (45s default) and per-incident deduplication keep alerts quiet during ongoing outages and send one calm notice once your connection stabilizes.
 
-   *(Optional: set `CODESIGN_IDENTITY="Developer ID Application: ..."` and notarize with `xcrun notarytool` before zipping for Gatekeeper-smooth installs on other Macs.)*
+### 3. Negligible Background Data & Sleep-Aware Pausing
+Tremor is designed to stay invisible on metered links and mobile hotspots:
 
-2. Tagging `vX.Y.Z` (or running the **Release Build** workflow) creates a **draft** GitHub Release with `Tremor-X.Y.Z-macos.zip` attached so you can download and inspect it first.
-3. Once verified, publish the GitHub Release, update `sha256` inside `Casks/tremor.rb`, and either run the manual **Publish Homebrew Cask** workflow or push `Casks/tremor.rb` to `splitwireml/homebrew-tap`:
+| Mode / Cadence | Packet Payload | Wire Size (Round-Trip) | Approximate Usage |
+| :--- | :--- | :--- | :--- |
+| **ICMP** at `1.0s` *(default)* | 20 B echo | ~80 B (incl. IPv4 headers) | **~4.8 KB/min (~288 KB/hr)** |
+| **ICMP** at `2.0s` | 20 B echo | ~80 B (incl. IPv4 headers) | **~2.4 KB/min (~144 KB/hr)** |
+| **ICMP** at `0.5s` | 20 B echo | ~80 B (incl. IPv4 headers) | **~9.6 KB/min (~576 KB/hr)** |
+| **Offline or Mac Asleep** | None | `0 B` | **0 B** (auto-suspended via `NWPathMonitor` & `NSWorkspace` sleep/wake hooks) |
 
-   ```bash
-   brew tap splitwireml/tap
-   brew install --cask tremor
-   ```
+### 4. `DATA SESSION` Tracker (`This Mac` + `Tremor only`)
+- Reads active physical interface counters (`en*` Wi-Fi/Ethernet, `pdp_ip*` cellular) directly via `Darwin.getifaddrs` with 32-bit wraparound and reset protection—zero external tools spawned.
+- Auto-scales units cleanly across **`B` → `KB` → `MB` → `GB` → `TB`**.
+- Includes a live **`MM:SS` / `H:MM:SS`** session stopwatch with **Start / Stop / Reset** controls (freezing traffic while stopped and ignoring bytes transferred while paused).
+- Displays a dedicated **`Tremor only`** line beneath a hairline divider showing the exact bytes Tremor itself used for pings and any manual speed tests.
+
+### 5. Sustained Download & Upload Speed Test
+- Click **Speed Test** to run an on-demand ~8-second benchmark (**4s** multi-stream download + **4s** multi-stream upload) with a live progress bar.
+- Uses `ThroughputWindow` to exclude the initial `0.6s` TCP slow-start / TLS handshake warmup ramp so readouts reflect true steady-state average Mbps. Never runs automatically in the background.
+
+### 6. Opt-In Per-SSID Home Wi-Fi Heat Map & 14-Day Baselines
+Click **Room Map** in the popover footer (or press `⌘M` from the menu) to map Wi-Fi quality across rooms in your home:
+- **Strictly Opt-In Per SSID**: Every detected or saved network starts with **Opt in for this SSID** unchecked (`false`) so mobile hotspots and travel Wi-Fi never pollute your home baselines.
+- **Interactive Floor-Plan Canvas**: Select an opted-in SSID, click anywhere on the room grid to place a target, enter a room name (e.g., *Living Room*, *Office*), and click **Pin & Sample** to record live `CoreWLAN` metrics (`RSSI dBm`, `2.4 / 5 / 6 GHz` band, PHY link rate), RTT, and optional Speed Test throughput. Drag pins anytime to rearrange rooms.
+- **14-Day Rolling Baselines & Anomaly Alerts**: Stores up to 14 days of history per room locally in `~/Library/Application Support/Tremor/wifi-heatmap.json`. Once a room reaches 6+ samples, Tremor alerts you (`Unusual drop in <Room>`) if signal or speed regresses sharply compared to that room's 14-day median.
+- **macOS Privacy Behavior**: macOS does not provide indoor room-level GPS and redacts live Wi-Fi SSID names unless Location access is granted. Tremor never requests Location at startup; clicking **Unlock SSID / Save GPS** inside **Room Map** lazily requests optional `When In Use` Location permission to read live SSIDs and attach optional latitude/longitude coordinates to room pins (or you can add any SSID manually with **+ Add SSID**).
+
+### 7. Lightweight Auto-Updater & Quiet Self-Restart
+- Checks GitHub Releases (`https://api.github.com/repos/splitwireml/tremor/releases/latest`) 30 seconds after launch and every **6 hours** using conditional `If-None-Match` (`ETag` / `304`) requests so unchanged checks transfer zero release payload.
+- Downloads only from verified `https` GitHub hosts, verifies the `.zip` against its `.sha256` asset with `CryptoKit.SHA256`, unpacks with `ditto`, and verifies `CFBundleIdentifier == "com.tremor.network-seismograph"` plus `codesign --verify --deep --strict`.
+- **Idle-Time Self-Replace**: Stages verified updates and swaps + restarts `Tremor.app` automatically (with automatic rollback on failure) only when the popover/Room Map are closed, no Speed Test is running, and signal state is calm. Toggle **Auto-Update** or click **Check Updates** in **Settings** anytime.
+
+---
+
+## Controls & Shortcuts
+
+- **Left-click menu bar item**: Open/close live seismograph popover (hover over the chart to inspect past samples and `Δ ms`).
+- **Right-click menu bar item**: Quick context menu (`Pause Monitoring`, `Simulate Tunnel Drop`, `Run Speed Test`, `Start/Stop/Reset Data Session`, `Open Room Heat Map...` `⌘M`, `Check for Updates...`, `Settings...` `⌘,`, `Quit Tremor` `⌘Q`).
+- **Settings Drawer**: Target presets (`1.1.1.1`, `8.8.8.8`, `9.9.9.9`, or custom `host[:port]`), Probe mode (`Auto`, `ICMP`, `TCP`), Cadence (`0.5s`, `1.0s`, `2.0s`), Sensitivity (`Sensitive`, `Balanced`, `Relaxed`), Menu Bar style, Alert channel, Sound, Launch at Login (`SMAppService.mainApp`), Auto-Update, and **Test Alert**.
+
+---
+
+## Project Architecture
+
+```text
+├── Assets/
+│   ├── TremorIcon.svg                 # Scalable 24x24 menu bar template mark
+│   └── TremorAppIcon.svg              # 512x512 app icon artwork
+├── Sources/
+│   ├── TremorCore/                    # Zero-UI Swift package library
+│   │   ├── RingBuffer.swift           # Fixed-capacity O(1) history buffer
+│   │   ├── Models.swift               # Settings, alerts, probe/speed models
+│   │   ├── ICMPPacket.swift           # 20-byte ICMP echo encoder/decoder + IPv4 strip
+│   │   ├── NetworkProber.swift        # Non-privileged ICMP + TCP socket prober
+│   │   ├── SeismographAnalyzer.swift  # Baseline Δ, slope, jitter, loss predictor
+│   │   ├── SpeedTester.swift          # 8s multi-stream DL/UL + warmup exclusion
+│   │   ├── DataUsageTracker.swift     # getifaddrs byte counter & self-usage tracker
+│   │   ├── WiFiHeatMap.swift          # Per-SSID opt-in store & 14d anomaly engine
+│   │   ├── UpdateChecker.swift        # GitHub ETag polling + CryptoKit SHA-256 + codesign
+│   │   └── TunnelSimulator.swift      # 20-tick underground transit simulation
+│   └── TremorApp/                     # Native AppKit + CoreGraphics menu bar app
+│       ├── AppDelegate.swift
+│       ├── MonitorController.swift
+│       ├── PopoverViewController.swift
+│       ├── SeismographView.swift
+│       ├── RiskMeterView.swift
+│       ├── VectorIcons.swift
+│       ├── HUDToastController.swift
+│       ├── NotificationManager.swift
+│       ├── WiFiMonitor.swift
+│       ├── HeatMapWindowController.swift
+│       ├── AppUpdater.swift
+│       └── main.swift
+├── Tests/TremorCoreTests/             # Swift Testing suite (7 suites, 38 tests)
+├── scripts/
+│   ├── build-app.sh                   # Release build, Info.plist, iconset, codesign
+│   ├── generate-icons.swift           # Renders AppIcon.icns via CoreGraphics + iconutil
+│   ├── install-local.sh               # Builds and copies to /Applications/Tremor.app
+│   └── package-release.sh             # Builds universal/arch zip + prints SHA-256
+├── Casks/tremor.rb                    # Homebrew Cask template
+└── .github/workflows/                 # Split CI, draft release, and manual tap publish
+```
+
+---
+
+## Development & Testing
+
+Run the full Swift Testing suite:
+
+```bash
+swift test
+```
+
+*(If running on Command Line Tools without full Xcode and incremental macro resolution needs the testing plugin path explicitly, run: `swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing`.)*
+
+Build a universal (`arm64` + `x86_64`) release archive locally:
+
+```bash
+./scripts/package-release.sh --universal
+```
+
+*(Optionally set `CODESIGN_IDENTITY="Developer ID Application: ..."` and notarize with `xcrun notarytool` for Gatekeeper-trusted distribution.)*
+
+---
+
+## Release & Homebrew Workflow
+
+CI/CD is intentionally split across three workflows in `.github/workflows/` so nothing reaches Homebrew automatically before visual inspection:
+
+1. [`ci.yml`](.github/workflows/ci.yml): Runs `swift test`, validates SVG XML + Cask syntax, and builds/verifies `Tremor.app` on every push and PR to `main`.
+2. [`release.yml`](.github/workflows/release.yml): Triggered manually or by pushing a `v*` tag; builds `Tremor-X.Y.Z-macos.zip` + `.sha256` and uploads a **draft** GitHub Release for inspection.
+3. [`homebrew-publish.yml`](.github/workflows/homebrew-publish.yml): Triggered **only via manual `workflow_dispatch`** once a release has been tested, updating `Casks/tremor.rb` in the target Homebrew tap (`splitwireml/homebrew-tap`).
