@@ -1,17 +1,33 @@
-# Tremor
-
-An ultra-lightweight, native macOS menu bar network seismograph that monitors real-time packet latency, predicts signal drops **before** they happen (such as when a train enters an underground tunnel), tracks session data usage, maps per-room Wi-Fi coverage, and auto-updates quietly in the background.
-
-Built purely in Swift, AppKit, and CoreGraphics (`LSUIElement` accessory app — zero Dock icon, zero Electron/WebView runtime, universal `arm64 + x86_64` macOS binary).
+<div align="center">
+  <img src="Assets/TremorAppIcon.svg" alt="Tremor for macOS" width="88" height="88" />
+  <h1>Tremor <sub>for macOS</sub></h1>
+  <p><strong>Know before your Wi-Fi drops.</strong><br/>A calm, native menu bar network monitor that warns you before connections freeze, tracks hotspot data, runs quick speed checks, and maps Wi-Fi across every room at home.</p>
+  <p>
+    <img src="https://img.shields.io/badge/Built%20for-macOS%2013%2B-0F172A?style=for-the-badge&logo=apple&logoColor=white" alt="Built for macOS 13+" />
+    <img src="https://img.shields.io/badge/Apple%20Silicon%20%26%20Intel-10B981?style=for-the-badge" alt="Universal Apple Silicon and Intel" />
+    <img src="https://img.shields.io/badge/Native%20Swift%20%C2%B7%20~18%20MB%20RAM-1E293B?style=for-the-badge" alt="Native Swift ~18 MB RAM" />
+    <img src="https://img.shields.io/badge/License-MIT-334155?style=for-the-badge" alt="MIT License" />
+  </p>
+</div>
 
 <p align="center">
   <a href="https://github.com/splitwireml/tremor/raw/main/promo/tremor-explainer-30s.mp4">
-    <img src="promo/assets/video-poster.jpg" alt="Watch the 30-second Tremor explainer video" width="760" />
+    <img src="promo/assets/video-poster.jpg" alt="Watch the 30-second Tremor for macOS explainer video" width="760" />
   </a>
 </p>
 <p align="center">
   <em>▶ <a href="https://github.com/splitwireml/tremor/raw/main/promo/tremor-explainer-30s.mp4">Watch the 30-second explainer video</a> (<code>promo/tremor-explainer-30s.mp4</code> · real Retina captures in <code>promo/assets/shots/</code>)</em>
 </p>
+
+---
+
+## Everyday Use Cases
+
+- **Never get caught mid-sentence on video calls** — Tremor watches for rising ping spikes and jitter on Zoom, Google Meet, or Teams and pops up a gentle warning *before* your audio freezes, giving you time to wrap up or switch networks.
+- **Commuting by train, flight, or cafe Wi-Fi** — Spot fading signal as your train enters a tunnel or you walk away from an access point, with a few seconds' heads-up to save your work before total blackout.
+- **Keep an eye on mobile hotspots & metered plans** — Watch live session usage (`This Mac` + `Tremor only`) from your menu bar. Tremor uses negligible background data (~288 KB/hr) and drops to `0 B` automatically whenever your Mac goes offline or sleeps.
+- **Find Wi-Fi dead zones around your home** — Opt in to your home router, tap room chips (*Office*, *Living Room*, *Kitchen*, *Bedroom*) as you walk around, and build a 14-day **Wi-Fi Score (`A+`–`F`)**—complete with automatic mesh pod switching and alerts if a room gets unusually slow.
+- **Check real speed in one click** — Run a clean 8-second download/upload speed test straight from the menu bar without opening a browser tab or ads.
 
 ---
 
@@ -56,6 +72,7 @@ open dist/Tremor.app
 ## Features
 
 ### 1. Live Menu Bar Seismograph & Predictive Drop Warnings
+See your connection health in the top bar and get warned early when latency begins to climb:
 - **Menu Bar Readout**: Displays a crisp CoreGraphics vector sparkline + live monospaced RTT (`ms`) directly in the macOS top bar, or switchable **Icon + ms** / **Icon Only** modes derived from [`Assets/TremorIcon.svg`](Assets/TremorIcon.svg). Turns amber on **Tremor** and coral-red on **Drop Imminent** / **Offline**.
 - **Zero-Subprocess Packet Prober**: Sends minimal 20-byte ICMP echo payloads over non-privileged Darwin `SOCK_DGRAM` `IPPROTO_ICMP` sockets (`NetworkProber`) with automatic TCP port-443 handshake fallback on restrictive Wi-Fi networks and instant offline detection via `NWPathMonitor`.
 - **Early Drop Prediction**: Tracks a fixed-capacity 120-sample `RingBuffer` comparing live RTT against the rolling past baseline (`Δ ms`), linear latency slope (`ms/sample`), RFC 3550 jitter, and sliding packet loss. Alerts trigger as latency starts climbing rather than waiting for complete connection blackout.
@@ -113,6 +130,8 @@ Click **Room Map** in the popover footer (or press `⌘M` from the menu) to trac
 ---
 
 ## Project Architecture
+
+Pure native macOS app built in Swift, AppKit, and CoreGraphics (`LSUIElement` accessory app — zero Dock icon, zero Electron/WebView runtime, universal `arm64 + x86_64` binary).
 
 ```text
 ├── Assets/

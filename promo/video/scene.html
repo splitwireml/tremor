@@ -432,6 +432,50 @@
     color: rgba(203, 213, 225, 0.82);
   }
 
+  /* Standout macOS platform badges */
+  .macos-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.11) 0%, rgba(16, 185, 129, 0.14) 100%);
+    border: 1px solid rgba(52, 211, 153, 0.42);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #F8FAFC;
+    margin-bottom: 20px;
+  }
+  .macos-badge-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #34D399;
+    box-shadow: 0 0 10px #34D399;
+  }
+  #outro-title-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+  }
+  #outro-macos-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 22px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(16, 185, 129, 0.16) 100%);
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: #ECFDF5;
+    transform: translateY(4px);
+  }
+
   /* Beat 7: Outro */
   #outro-wrap {
     position: absolute;
@@ -500,12 +544,19 @@
         <img id="img-app-icon" src="/Assets/TremorAppIcon.svg" alt="Tremor App Icon" />
       </div>
       <div>
-        <div id="b1-eyebrow" class="eyebrow">MACOS MENU BAR · NATIVE SWIFT</div>
+        <div id="b1-eyebrow" class="macos-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2.5" stroke="#34D399" stroke-width="2.1"/>
+            <path d="M1.5 19.5H22.5" stroke="#F8FAFC" stroke-width="2.1" stroke-linecap="round"/>
+          </svg>
+          <span>Built for macOS</span>
+          <span class="macos-badge-dot"></span>
+        </div>
         <h1 class="headline headline-lg">
           <span class="line-mask"><span id="b1-l1" class="line-inner">Know before</span></span>
           <span class="line-mask"><span id="b1-l2" class="line-inner">it <span class="accent-emerald">drops.</span></span></span>
         </h1>
-        <p id="b1-sub" class="subcopy">A real-time network seismograph for your Mac.</p>
+        <p id="b1-sub" class="subcopy">Catch Wi-Fi dropouts before your call freezes or work is lost.</p>
       </div>
     </div>
   </section>
@@ -522,21 +573,21 @@
     </div>
 
     <div id="b2-copy" class="editorial-left">
-      <div class="eyebrow">ULTRA-LIGHTWEIGHT MONITOR</div>
+      <div class="eyebrow">NATIVE MACOS MENU BAR</div>
       <h2 class="headline">
         <span class="line-mask"><span id="b2-l1" class="line-inner">Lives quietly in</span></span>
         <span class="line-mask"><span id="b2-l2" class="line-inner">your <span class="accent-emerald">menu bar.</span></span></span>
       </h2>
-      <p id="b2-sub" class="subcopy">Zero Dock icon. ~288 KB/hr. Pure Swift &amp; CoreGraphics.</p>
+      <p id="b2-sub" class="subcopy">Check connection health at a glance. Zero Dock clutter, negligible data.</p>
     </div>
 
     <div id="b3-copy" class="editorial-left" style="opacity:0">
-      <div class="eyebrow" style="color:#FB7185">EARLY DROP PREDICTION</div>
+      <div class="eyebrow" style="color:#FB7185">FOR MACOS · EARLY DROP ALERTS</div>
       <h2 class="headline">
-        <span class="line-mask"><span id="b3-l1" class="line-inner">Predicts drops</span></span>
+        <span class="line-mask"><span id="b3-l1" class="line-inner">Warns you</span></span>
         <span class="line-mask"><span id="b3-l2" class="line-inner">before <span class="accent-coral">blackout.</span></span></span>
       </h2>
-      <p id="b3-sub" class="subcopy">Detects rising latency slope, jitter &amp; packet loss before your call freezes.</p>
+      <p id="b3-sub" class="subcopy">Spots fading Wi-Fi on trains, calls, and cafes before you go offline.</p>
     </div>
 
     <div id="popover-stage">
@@ -563,15 +614,15 @@
     </div>
 
     <div id="b4-copy" class="editorial-right">
-      <div class="eyebrow" style="color:#38BDF8">BENCHMARK &amp; METERED GUARD</div>
+      <div class="eyebrow" style="color:#38BDF8">HOTSPOT &amp; SPEED CHECKS</div>
       <h2 class="headline">
         <span class="line-mask"><span id="b4-l1" class="line-inner">Speed &amp; data,</span></span>
         <span class="line-mask"><span id="b4-l2" class="line-inner">on <span class="accent-cyan">demand.</span></span></span>
       </h2>
       <div class="feature-pills">
-        <div id="b4-p1" class="feature-pill"><span class="pill-dot" style="background:#38BDF8"></span>8s steady-state DL / UL benchmark</div>
-        <div id="b4-p2" class="feature-pill"><span class="pill-dot" style="background:#34D399"></span>Live Mac + Tremor-only byte counter</div>
-        <div id="b4-p3" class="feature-pill"><span class="pill-dot" style="background:#A78BFA"></span>Suspends automatically on Mac sleep</div>
+        <div id="b4-p1" class="feature-pill"><span class="pill-dot" style="background:#38BDF8"></span>8s speed test — no browser needed</div>
+        <div id="b4-p2" class="feature-pill"><span class="pill-dot" style="background:#34D399"></span>Track hotspot data for Mac &amp; Tremor</div>
+        <div id="b4-p3" class="feature-pill"><span class="pill-dot" style="background:#A78BFA"></span>Pauses automatically when Mac sleeps</div>
       </div>
     </div>
   </section>
@@ -579,13 +630,13 @@
   <!-- BEAT 5: 18.5 - 24.5s HOME WI-FI ROOM HEAT MAP -->
   <section id="beat5" class="beat">
     <div id="heatmap-editorial">
-      <div class="eyebrow">OPT-IN PER SSID</div>
+      <div class="eyebrow">HOME WI-FI MAP</div>
       <h2 class="headline" style="font-size:66px">
-        <span class="line-mask"><span id="b5-l1" class="line-inner">Map every room’s</span></span>
-        <span class="line-mask"><span id="b5-l2" class="line-inner"><span class="accent-emerald">Wi-Fi score.</span></span></span>
+        <span class="line-mask"><span id="b5-l1" class="line-inner">Find your best</span></span>
+        <span class="line-mask"><span id="b5-l2" class="line-inner"><span class="accent-emerald">rooms at home.</span></span></span>
       </h2>
       <p id="b5-sub" class="subcopy" style="font-size:24px;max-width:480px">
-        14-day baselines, automatic mesh BSSID switching, and anomaly alerts when a room drops.
+        Score your Wi-Fi room by room, spot dead zones, and catch sudden slowdowns.
       </p>
     </div>
 
@@ -615,23 +666,23 @@
       <img src="/promo/assets/shots/heatmap_rooms.png" style="position:absolute;right:120px;bottom:80px;width:540px;border-radius:16px" alt="" />
     </div>
     <div id="bento-wrap">
-      <div id="b6-eyebrow" class="eyebrow">ENGINEERED FOR MACOS</div>
-      <h2 id="b6-title" class="headline" style="font-size:68px;text-align:center">Quietly engineered. Zero bloat.</h2>
+      <div id="b6-eyebrow" class="eyebrow">BUILT FOR MACOS</div>
+      <h2 id="b6-title" class="headline" style="font-size:68px;text-align:center">Fast, tiny, and truly native.</h2>
       <div id="bento-grid">
         <div id="bc-1" class="bento-card">
-          <div class="bento-tag">NEGLIGIBLE FOOTPRINT</div>
-          <div class="bento-stat">20-byte ICMP</div>
-          <div class="bento-desc">~4.8 KB/min via Darwin sockets. Zero external tools spawned.</div>
+          <div class="bento-tag">TINY DATA USE</div>
+          <div class="bento-stat">~288 KB / hr</div>
+          <div class="bento-desc">Uses almost zero bandwidth and pauses automatically when your Mac sleeps.</div>
         </div>
         <div id="bc-2" class="bento-card">
-          <div class="bento-tag">PURE NATIVE</div>
+          <div class="bento-tag">PURE SWIFT</div>
           <div class="bento-stat">~18 MB RAM</div>
-          <div class="bento-desc">Swift, AppKit &amp; CoreGraphics. No Electron, no WebView.</div>
+          <div class="bento-desc">Native macOS app with zero Dock icon and no browser bloat.</div>
         </div>
         <div id="bc-3" class="bento-card">
-          <div class="bento-tag">LOCAL &amp; QUIET</div>
-          <div class="bento-stat">14-day local</div>
-          <div class="bento-desc">On-device baselines with silent idle-time GitHub updates.</div>
+          <div class="bento-tag">PRIVATE BY DESIGN</div>
+          <div class="bento-stat">100% Local</div>
+          <div class="bento-desc">Your 14-day room history stays on your Mac. Quiet auto-updates.</div>
         </div>
       </div>
     </div>
@@ -642,10 +693,19 @@
     <canvas id="outro-wave-canvas" width="1920" height="1080" style="position:absolute;inset:0;width:1920px;height:1080px"></canvas>
     <div id="outro-wrap">
       <img id="outro-icon" src="/Assets/TremorAppIcon.svg" alt="Tremor" />
-      <div id="outro-title">Tremor</div>
-      <div id="outro-sub">The network seismograph for macOS.</div>
+      <div id="outro-title-row">
+        <div id="outro-title">Tremor</div>
+        <div id="outro-macos-pill">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2.5" stroke="#34D399" stroke-width="2.1"/>
+            <path d="M1.5 19.5H22.5" stroke="#ECFDF5" stroke-width="2.1" stroke-linecap="round"/>
+          </svg>
+          <span>for macOS</span>
+        </div>
+      </div>
+      <div id="outro-sub">Catch Wi-Fi drops before they happen. Free &amp; open source.</div>
       <div id="brew-pill"><span id="brew-prompt">$</span><span>brew install --cask splitwireml/tap/tremor</span></div>
-      <div id="outro-meta">macOS 13+ · Universal Apple Silicon &amp; Intel · Open Source</div>
+      <div id="outro-meta">macOS 13 Ventura &amp; newer · Apple Silicon &amp; Intel</div>
     </div>
   </section>
 
@@ -966,8 +1026,8 @@
       $("outro-icon").style.opacity = clamp(i7 * 1.4);
 
       const t7 = rangeEase(t, 27.35, 27.85);
-      $("outro-title").style.opacity = t7;
-      $("outro-title").style.transform = `translate3d(0, ${(1 - t7) * 22}px, 0)`;
+      $("outro-title-row").style.opacity = t7;
+      $("outro-title-row").style.transform = `translate3d(0, ${(1 - t7) * 22}px, 0)`;
 
       const s7 = rangeEase(t, 27.50, 28.00);
       $("outro-sub").style.opacity = s7;

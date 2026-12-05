@@ -29,9 +29,9 @@ const TOTAL_FRAMES = Math.round(FPS * DURATION_SEC);
 const PREVIEW_TIMES = [1.8, 5.8, 11.4, 16.0, 20.0, 22.8, 25.8, 28.5];
 
 const CHROME_CANDIDATES = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   path.join(os.homedir(), ".cache/puppeteer/chrome-headless-shell/mac_arm-152.0.7977.54/chrome-headless-shell-mac-arm64/chrome-headless-shell"),
   path.join(os.homedir(), ".cache/puppeteer/chrome-headless-shell/mac_arm-131.0.6778.204/chrome-headless-shell-mac-arm64/chrome-headless-shell"),
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ];
 
 const MIME_TYPES = {
