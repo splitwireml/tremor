@@ -187,6 +187,8 @@ public enum AlertEvent: Sendable, Equatable {
     case connectionLost(DropPrediction)
     case connectionRestored(currentMs: Double)
     case roomAnomaly(RoomAnomalyAlert)
+    case appUpdated(version: String)
+    case updateAvailable(version: String)
 }
 
 public struct HostPreset: Sendable, Equatable {
@@ -208,6 +210,7 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
     public var alertStyle: AlertStyle
     public var soundEnabled: Bool
     public var alertCooldownSeconds: Double
+    public var autoUpdateEnabled: Bool
 
     public static let presetHosts: [HostPreset] = [
         HostPreset(label: "1.1.1.1 (Cloudflare)", host: "1.1.1.1"),
@@ -223,7 +226,8 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         menuBarDisplayMode: .sparklineAndMs,
         alertStyle: .floatingToast,
         soundEnabled: true,
-        alertCooldownSeconds: 45.0
+        alertCooldownSeconds: 45.0,
+        autoUpdateEnabled: true
     )
 
     public init(
@@ -234,7 +238,8 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         menuBarDisplayMode: MenuBarDisplayMode,
         alertStyle: AlertStyle,
         soundEnabled: Bool,
-        alertCooldownSeconds: Double
+        alertCooldownSeconds: Double,
+        autoUpdateEnabled: Bool = true
     ) {
         self.targetHost = targetHost
         self.probeMode = probeMode
@@ -244,6 +249,21 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         self.alertStyle = alertStyle
         self.soundEnabled = soundEnabled
         self.alertCooldownSeconds = alertCooldownSeconds
+        self.autoUpdateEnabled = autoUpdateEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = Self.default
+        self.targetHost = try container.decodeIfPresent(String.self, forKey: .targetHost) ?? defaults.targetHost
+        self.probeMode = try container.decodeIfPresent(ProbeMode.self, forKey: .probeMode) ?? defaults.probeMode
+        self.intervalSeconds = try container.decodeIfPresent(Double.self, forKey: .intervalSeconds) ?? defaults.intervalSeconds
+        self.sensitivity = try container.decodeIfPresent(Sensitivity.self, forKey: .sensitivity) ?? defaults.sensitivity
+        self.menuBarDisplayMode = try container.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? defaults.menuBarDisplayMode
+        self.alertStyle = try container.decodeIfPresent(AlertStyle.self, forKey: .alertStyle) ?? defaults.alertStyle
+        self.soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? defaults.soundEnabled
+        self.alertCooldownSeconds = try container.decodeIfPresent(Double.self, forKey: .alertCooldownSeconds) ?? defaults.alertCooldownSeconds
+        self.autoUpdateEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? defaults.autoUpdateEnabled
     }
 }
 

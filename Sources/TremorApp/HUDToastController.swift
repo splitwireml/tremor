@@ -32,6 +32,16 @@ final class HUDToastController {
             title = "Unusual drop in \(alert.roomName)"
             subtitle = alert.summary
             state = .tremor
+
+        case .appUpdated(let version):
+            title = "Updated to Tremor v\(version)"
+            subtitle = "Restarted cleanly with the latest release"
+            state = .stable
+
+        case .updateAvailable(let version):
+            title = "Tremor v\(version) ready"
+            subtitle = "Will restart when idle or click Restart in Settings"
+            state = .stable
         }
 
         if soundEnabled {

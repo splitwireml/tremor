@@ -67,6 +67,9 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let soundCheckbox = NSButton(checkboxWithTitle: "Sound", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Launch at Login", target: nil, action: nil)
     private let testAlertButton = NSButton(title: "Test Alert", target: nil, action: nil)
+    private let autoUpdateCheckbox = NSButton(checkboxWithTitle: "Auto-Update", target: nil, action: nil)
+    private let checkUpdateButton = NSButton(title: "Check Updates", target: nil, action: nil)
+    private let updateStatusLabel = NSTextField(labelWithString: "")
 
     // Footer
     private let footerMetaLabel = NSTextField(labelWithString: "")
@@ -770,6 +773,33 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         toggleRow.translatesAutoresizingMaskIntoConstraints = false
         toggleRow.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
         settingsDrawer.addArrangedSubview(toggleRow)
+
+        // Updates row
+        autoUpdateCheckbox.controlSize = .small
+        autoUpdateCheckbox.target = self
+        autoUpdateCheckbox.action = #selector(handleAutoUpdateToggled)
+        autoUpdateCheckbox.toolTip = "Quietly check GitHub Releases, verify SHA-256 + signature, and auto-restart when idle"
+
+        checkUpdateButton.bezelStyle = .rounded
+        checkUpdateButton.controlSize = .small
+        checkUpdateButton.target = self
+        checkUpdateButton.action = #selector(handleCheckUpdateClick)
+
+        let updateSpacer = NSView()
+        updateSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let updateRow = NSStackView(views: [autoUpdateCheckbox, updateSpacer, checkUpdateButton])
+        updateRow.orientation = .horizontal
+        updateRow.alignment = .centerY
+        updateRow.spacing = 8
+        updateRow.translatesAutoresizingMaskIntoConstraints = false
+        updateRow.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
+        settingsDrawer.addArrangedSubview(updateRow)
+
+        updateStatusLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        updateStatusLabel.textColor = .tertiaryLabelColor
+        updateStatusLabel.lineBreakMode = .byTruncatingTail
+        settingsDrawer.addArrangedSubview(updateStatusLabel)
     }
 
     private func makeLabeledRow(label: String, control: NSView) -> NSView {
@@ -880,6 +910,51 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         launchAtLoginCheckbox.toolTip = controller.canConfigureLaunchAtLogin
             ? "Automatically start Tremor when you log in"
             : "Available when running Tremor.app bundle"
+
+        autoUpdateCheckbox.state = settings.autoUpdateEnabled ? .on : .off
+        let ver = controller.currentAppVersion
+        switch controller.updateStatus {
+        case .idle:
+            checkUpdateButton.title = "Check Updates"
+            checkUpdateButton.isEnabled = true
+            updateStatusLabel.stringValue = "v\(ver) · Auto-check every 6h"
+            updateStatusLabel.textColor = .tertiaryLabelColor
+        case .checking:
+            checkUpdateButton.title = "Checking..."
+            checkUpdateButton.isEnabled = false
+            updateStatusLabel.stringValue = "v\(ver) · Checking GitHub Releases..."
+            updateStatusLabel.textColor = .secondaryLabelColor
+        case .upToDate:
+            checkUpdateButton.title = "Check Updates"
+            checkUpdateButton.isEnabled = true
+            updateStatusLabel.stringValue = "v\(ver) · Up to date"
+            updateStatusLabel.textColor = VectorIcons.statusColor(for: .stable)
+        case .noReleaseYet:
+            checkUpdateButton.title = "Check Updates"
+            checkUpdateButton.isEnabled = true
+            updateStatusLabel.stringValue = "v\(ver) · No published GitHub Release yet"
+            updateStatusLabel.textColor = .tertiaryLabelColor
+        case .downloading(let newVer):
+            checkUpdateButton.title = "Updating..."
+            checkUpdateButton.isEnabled = false
+            updateStatusLabel.stringValue = "Downloading & verifying v\(newVer)..."
+            updateStatusLabel.textColor = .secondaryLabelColor
+        case .readyToRestart(let newVer, _):
+            checkUpdateButton.title = "Restart to v\(newVer)"
+            checkUpdateButton.isEnabled = true
+            updateStatusLabel.stringValue = "v\(newVer) verified · ready to restart"
+            updateStatusLabel.textColor = VectorIcons.statusColor(for: .stable)
+        case .manualUpdateAvailable(let newVer, _):
+            checkUpdateButton.title = "Download v\(newVer)"
+            checkUpdateButton.isEnabled = true
+            updateStatusLabel.stringValue = "v\(newVer) available on GitHub"
+            updateStatusLabel.textColor = VectorIcons.statusColor(for: .stable)
+        case .failed(let msg):
+            checkUpdateButton.title = "Retry Check"
+            checkUpdateButton.isEnabled = true
+            updateStatusLabel.stringValue = "v\(ver) · \(msg)"
+            updateStatusLabel.textColor = VectorIcons.statusColor(for: .tremor)
+        }
     }
 
     // MARK: - Actions
@@ -990,6 +1065,15 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func handleTestAlertClick() {
         controller.triggerTestAlert()
+    }
+
+    @objc private func handleAutoUpdateToggled() {
+        let enabled = autoUpdateCheckbox.state == .on
+        controller.updateSettings { $0.autoUpdateEnabled = enabled }
+    }
+
+    @objc private func handleCheckUpdateClick() {
+        controller.checkForUpdatesManual()
     }
 
     @objc private func handleQuitClick() {

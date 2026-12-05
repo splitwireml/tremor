@@ -33,10 +33,22 @@ final class MonitorController {
     private(set) var heatMapStore: WiFiHeatMapStore
     private(set) var selectedHeatMapSSID: String?
     private(set) var residentMemoryMB: Double = 0
+    var isUserInteracting: Bool = false {
+        didSet {
+            if !isUserInteracting {
+                updater.attemptDeferredRestartIfReady(isSafeToRestartNow: isSafeToAutoRestart)
+            }
+        }
+    }
+
+    var updateStatus: AppUpdateStatus { updater.status }
+    var currentAppVersion: String { AppUpdater.currentVersion.description }
+    var canAutoInstallUpdates: Bool { AppUpdater.canAutoInstallInPlace }
 
     private let prober = NetworkProber()
     private let speedTester = SpeedTester()
     private let wifiMonitor = WiFiMonitor()
+    private let updater = AppUpdater()
     private let notificationManager = NotificationManager()
     private let hudToastController = HUDToastController()
 
@@ -50,6 +62,7 @@ final class MonitorController {
     private var speedTestTask: Task<Void, Never>?
     private var dataTimerTask: Task<Void, Never>?
     private var wifiPollTask: Task<Void, Never>?
+    private var updateLoopTask: Task<Void, Never>?
     private var lastAutoRoomSampleDate: Date?
     private var sleepObservers: [NSObjectProtocol] = []
     private var suspendedForSleep: Bool = false
@@ -78,6 +91,15 @@ final class MonitorController {
             self?.refreshWiFiState()
             self?.onUpdate?()
         }
+        updater.onStatusChange = { [weak self] in
+            self?.onUpdate?()
+        }
+        updater.onAlert = { [weak self] event in
+            self?.dispatchAlert(event, isTestPreview: false)
+        }
+        if let newVersion = updater.consumeJustUpdatedVersion() {
+            dispatchAlert(.appUpdated(version: newVersion), isTestPreview: false)
+        }
         for savedSSID in wifiMonitor.savedNetworkSSIDs() {
             heatMapStore.registerSeenSSID(savedSSID)
         }
@@ -88,6 +110,7 @@ final class MonitorController {
         startSleepObservers()
         startDataTimerLoop()
         startWiFiPollLoop()
+        startUpdateLoop()
         startPathMonitor()
         startProbeLoop()
         onUpdate?()
@@ -109,6 +132,8 @@ final class MonitorController {
         dataTimerTask = nil
         wifiPollTask?.cancel()
         wifiPollTask = nil
+        updateLoopTask?.cancel()
+        updateLoopTask = nil
         pathMonitor?.cancel()
         pathMonitor = nil
     }
@@ -245,7 +270,54 @@ final class MonitorController {
             startProbeLoop()
         }
 
+        if settings.autoUpdateEnabled && updateLoopTask == nil {
+            startUpdateLoop()
+        } else if !settings.autoUpdateEnabled {
+            updateLoopTask?.cancel()
+            updateLoopTask = nil
+        }
+
         onUpdate?()
+    }
+
+    var isSafeToAutoRestart: Bool {
+        if isUserInteracting || isSimulatingTunnel { return false }
+        if case .running = speedTestState { return false }
+        if prediction.state == .dropImminent || prediction.state == .tremor { return false }
+        return true
+    }
+
+    func checkForUpdatesManual() {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.updater.performPrimaryUpdateAction(
+                autoInstall: self.settings.autoUpdateEnabled
+            ) { [weak self] in
+                self?.isSafeToAutoRestart ?? false
+            }
+        }
+    }
+
+    private func startUpdateLoop() {
+        updateLoopTask?.cancel()
+        guard settings.autoUpdateEnabled else { return }
+
+        updateLoopTask = Task { [weak self] in
+            // Wait 30s after launch before initial silent check, then check every 6 hours via ETag/304.
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            while !Task.isCancelled {
+                guard let self else { break }
+                if self.settings.autoUpdateEnabled && self.pathSatisfied && !self.suspendedForSleep {
+                    await self.updater.checkForUpdates(
+                        manual: false,
+                        autoInstall: true
+                    ) { [weak self] in
+                        self?.isSafeToAutoRestart ?? false
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
+            }
+        }
     }
 
     var canConfigureLaunchAtLogin: Bool {
@@ -647,6 +719,10 @@ final class MonitorController {
 
         if let alert = outcome.alert {
             dispatchAlert(alert, isTestPreview: false)
+        }
+
+        if isSafeToAutoRestart {
+            updater.attemptDeferredRestartIfReady(isSafeToRestartNow: true)
         }
 
         onUpdate?()

@@ -60,6 +60,14 @@ final class NotificationManager {
         case .roomAnomaly(let alert):
             content.title = "Unusual drop in \(alert.roomName)"
             content.body = alert.summary
+
+        case .appUpdated(let version):
+            content.title = "Updated to Tremor v\(version)"
+            content.body = "Restarted cleanly with the latest release."
+
+        case .updateAvailable(let version):
+            content.title = "Tremor v\(version) ready"
+            content.body = "Open Settings to apply the update or restart when idle."
         }
 
         if soundEnabled {

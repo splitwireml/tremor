@@ -51,6 +51,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         controller.stop()
     }
 
+    func popoverWillShow(_ notification: Notification) {
+        syncUserInteractionFlag(popoverShown: true)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        syncUserInteractionFlag(popoverShown: false)
+    }
+
+    private func syncUserInteractionFlag(popoverShown: Bool? = nil) {
+        let pShown = popoverShown ?? popover.isShown
+        let hShown = heatMapWindowController?.window?.isVisible ?? false
+        controller.isUserInteracting = pShown || hShown
+    }
+
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
         if let event = NSApp.currentEvent, event.type == .rightMouseUp {
             let menu = buildContextMenu()
@@ -150,6 +164,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         heatMapItem.target = self
         menu.addItem(heatMapItem)
 
+        let updateItem = NSMenuItem(title: "Check for Updates...", action: #selector(menuCheckForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let settingsItem = NSMenuItem(title: "Settings...", action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -186,9 +204,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.performClose(nil)
         }
         if heatMapWindowController == nil {
-            heatMapWindowController = HeatMapWindowController(controller: controller)
+            let wc = HeatMapWindowController(controller: controller)
+            if let win = wc.window {
+                NotificationCenter.default.addObserver(
+                    forName: NSWindow.willCloseNotification,
+                    object: win,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.controller.isUserInteracting = self?.popover.isShown ?? false
+                    }
+                }
+            }
+            heatMapWindowController = wc
         }
+        controller.isUserInteracting = true
         heatMapWindowController?.showWindowAndRefresh()
+    }
+
+    @objc private func menuCheckForUpdates() {
+        controller.checkForUpdatesManual()
+        if !popover.isShown, let button = statusItem.button {
+            popoverViewController.toggleSettingsDrawer(forceOpen: true)
+            popoverViewController.refreshUI()
+            popover.contentSize = popoverViewController.fittingPopoverSize()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            popoverViewController.toggleSettingsDrawer(forceOpen: true)
+            popoverViewController.refreshUI()
+        }
     }
 
     @objc private func menuOpenSettings() {
