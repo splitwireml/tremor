@@ -1,6 +1,7 @@
 .build/
 .swiftpm/
 dist/
+promo/build/
 *.iconset/
 .DS_Store
 xcuserdata/

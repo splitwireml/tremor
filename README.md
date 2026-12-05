@@ -4,6 +4,15 @@ An ultra-lightweight, native macOS menu bar network seismograph that monitors re
 
 Built purely in Swift, AppKit, and CoreGraphics (`LSUIElement` accessory app — zero Dock icon, zero Electron/WebView runtime, universal `arm64 + x86_64` macOS binary).
 
+<p align="center">
+  <a href="https://github.com/splitwireml/tremor/raw/main/promo/tremor-explainer-30s.mp4">
+    <img src="promo/assets/video-poster.jpg" alt="Watch the 30-second Tremor explainer video" width="760" />
+  </a>
+</p>
+<p align="center">
+  <em>▶ <a href="https://github.com/splitwireml/tremor/raw/main/promo/tremor-explainer-30s.mp4">Watch the 30-second explainer video</a> (<code>promo/tremor-explainer-30s.mp4</code> · real Retina captures in <code>promo/assets/shots/</code>)</em>
+</p>
+
 ---
 
 ## Quick Install

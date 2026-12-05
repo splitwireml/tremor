@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
+<title>Tremor — 30s Explainer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #05080F;
+    color: #F8FAFC;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  #stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: radial-gradient(1400px 900px at 50% 45%, #0D1628 0%, #070B14 58%, #04070D 100%);
+  }
+
+  /* Precision seismograph background grid */
+  #bg-grid {
+    position: absolute;
+    inset: -80px;
+    background-image:
+      linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+    background-size: 96px 96px;
+    mask-image: radial-gradient(ellipse 75% 75% at 50% 50%, rgba(0,0,0,0.85) 20%, transparent 90%);
+    pointer-events: none;
+  }
+
+  /* Ambient studio glow orbs (soft multi-stop gradients, zero blur filter pass) */
+  .orb {
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    will-change: transform;
+  }
+  #orb-primary {
+    width: 1320px;
+    height: 1320px;
+    left: 300px;
+    top: -120px;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.24) 0%, rgba(16, 185, 129, 0.11) 34%, rgba(16, 185, 129, 0.025) 64%, rgba(16, 185, 129, 0.0) 80%);
+  }
+  #orb-secondary {
+    width: 1080px;
+    height: 1080px;
+    left: 880px;
+    top: 80px;
+    background: radial-gradient(circle, rgba(34, 211, 238, 0.14) 0%, rgba(34, 211, 238, 0.06) 35%, rgba(34, 211, 238, 0.01) 65%, rgba(34, 211, 238, 0.0) 80%);
+  }
+
+  /* Vignette */
+  #vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 85% 85% at 50% 50%, transparent 52%, rgba(2, 4, 9, 0.72) 100%);
+    pointer-events: none;
+    z-index: 90;
+  }
+
+  /* Shared Beat Layer */
+  .beat {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  /* Kinetic Typography */
+  .eyebrow {
+    font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #34D399;
+    margin-bottom: 18px;
+  }
+  .headline {
+    font-size: 76px;
+    font-weight: 700;
+    line-height: 1.04;
+    letter-spacing: -0.038em;
+    color: #F8FAFC;
+  }
+  .headline-lg {
+    font-size: 92px;
+    line-height: 1.02;
+    letter-spacing: -0.04em;
+  }
+  .subcopy {
+    margin-top: 22px;
+    font-size: 27px;
+    font-weight: 400;
+    line-height: 1.42;
+    letter-spacing: -0.015em;
+    color: rgba(203, 213, 225, 0.86);
+    max-width: 560px;
+  }
+  .accent-emerald { color: #34D399; }
+  .accent-coral { color: #FB7185; }
+  .accent-cyan { color: #38BDF8; }
+
+  .line-mask {
+    overflow: hidden;
+    display: block;
+  }
+  .line-inner {
+    display: inline-block;
+    will-change: transform, opacity;
+  }
+
+  /* Beat 1: Hook */
+  #hero-wave-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+  }
+  #beat1-lockup {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 390px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 54px;
+    padding: 0 120px;
+  }
+  #beat1-icon-wrap {
+    width: 224px;
+    height: 224px;
+    border-radius: 50px;
+    position: relative;
+    flex-shrink: 0;
+    box-shadow:
+      0 35px 90px rgba(0, 0, 0, 0.65),
+      0 0 70px rgba(16, 185, 129, 0.24);
+  }
+  #beat1-icon-wrap img {
+    width: 224px;
+    height: 224px;
+    display: block;
+  }
+
+  /* Beat 2 & 3: Menu Bar + Popover */
+  .editorial-left {
+    position: absolute;
+    left: 132px;
+    top: 340px;
+    width: 650px;
+  }
+  .editorial-right {
+    position: absolute;
+    right: 132px;
+    top: 315px;
+    width: 630px;
+  }
+
+  /* Mock macOS top bar */
+  #macos-menubar {
+    position: absolute;
+    top: 56px;
+    right: 170px;
+    height: 44px;
+    padding: 0 18px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.90);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    transform-origin: center right;
+  }
+  .mb-sys {
+    font-size: 14px;
+    font-weight: 500;
+    color: rgba(226, 232, 240, 0.78);
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  #mb-pill-slot {
+    position: relative;
+    width: 146px;
+    height: 32px;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+  #mb-pill-slot img {
+    position: absolute;
+    inset: 0;
+    width: 146px;
+    height: 32px;
+    object-fit: cover;
+  }
+
+  /* Popover 3D Stage */
+  #popover-stage {
+    position: absolute;
+    right: 220px;
+    top: 138px;
+    width: 472px;
+    height: 676px;
+    perspective: 1700px;
+  }
+  #popover-card {
+    position: relative;
+    width: 472px;
+    height: 676px;
+    border-radius: 20px;
+    overflow: hidden;
+    transform-style: preserve-3d;
+    box-shadow:
+      0 55px 120px rgba(0, 0, 0, 0.78),
+      0 18px 42px rgba(0, 0, 0, 0.45),
+      0 0 0 1px rgba(255, 255, 255, 0.14);
+    background: #1C2028;
+  }
+  #popover-card img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  #popover-sheen {
+    position: absolute;
+    inset: -40%;
+    background: linear-gradient(115deg, transparent 36%, rgba(255, 255, 255, 0.10) 50%, transparent 64%);
+    pointer-events: none;
+  }
+
+  /* Real HUD Toast */
+  #hud-toast-wrap {
+    position: absolute;
+    right: 84px;
+    top: 120px;
+    width: 452px;
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow:
+      0 32px 72px rgba(0, 0, 0, 0.75),
+      0 0 42px rgba(239, 68, 68, 0.25),
+      0 0 0 1px rgba(239, 68, 68, 0.42);
+    z-index: 15;
+  }
+  #hud-toast-wrap img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  /* Beat 4: Speed Test & Data Session */
+  #speed-stage {
+    position: absolute;
+    left: 170px;
+    top: 126px;
+    width: 484px;
+    height: 800px;
+    perspective: 1700px;
+  }
+  #speed-card {
+    position: relative;
+    width: 484px;
+    height: 800px;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow:
+      0 55px 120px rgba(0, 0, 0, 0.78),
+      0 0 70px rgba(34, 211, 238, 0.14),
+      0 0 0 1px rgba(255, 255, 255, 0.14);
+    background: #1C2028;
+  }
+  #speed-card img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+  #speed-sheen {
+    position: absolute;
+    inset: -40%;
+    background: linear-gradient(115deg, transparent 38%, rgba(56, 189, 248, 0.14) 50%, transparent 62%);
+    pointer-events: none;
+  }
+  .feature-pills {
+    margin-top: 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .feature-pill {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 15px 20px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    font-size: 21px;
+    font-weight: 500;
+    color: rgba(241, 245, 249, 0.92);
+    width: fit-content;
+  }
+  .pill-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  /* Beat 5: Home Wi-Fi Heat Map Windows */
+  #heatmap-editorial {
+    position: absolute;
+    left: 112px;
+    top: 320px;
+    width: 540px;
+  }
+  #heatmap-stage {
+    position: absolute;
+    right: 92px;
+    top: 108px;
+    width: 1110px;
+    height: 860px;
+    perspective: 1800px;
+  }
+  .mac-window {
+    position: absolute;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #1D2129;
+    box-shadow:
+      0 55px 125px rgba(0, 0, 0, 0.80),
+      0 18px 44px rgba(0, 0, 0, 0.50),
+      0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+  .mac-titlebar {
+    height: 36px;
+    background: linear-gradient(to bottom, #2B303A, #232831);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    position: relative;
+  }
+  .traffic-lights {
+    display: flex;
+    gap: 8px;
+  }
+  .tl { width: 12px; height: 12px; border-radius: 999px; }
+  .tl-r { background: #FF5F57; }
+  .tl-y { background: #FEBC2E; }
+  .tl-g { background: #28C840; }
+  .mac-title {
+    position: absolute;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 500;
+    color: rgba(226, 232, 240, 0.78);
+    pointer-events: none;
+  }
+  .mac-window img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  /* Beat 6: Bento Strip */
+  #bento-bg-ghosts {
+    position: absolute;
+    inset: 0;
+    opacity: 0.08;
+    pointer-events: none;
+  }
+  #bento-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 130px;
+  }
+  #bento-grid {
+    margin-top: 52px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 32px;
+    width: 100%;
+    max-width: 1520px;
+  }
+  .bento-card {
+    padding: 40px 38px;
+    border-radius: 24px;
+    background: linear-gradient(160deg, rgba(15, 23, 42, 0.86) 0%, rgba(9, 14, 26, 0.92) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+  }
+  .bento-tag {
+    font-family: "SF Mono", ui-monospace, monospace;
+    font-size: 14px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #34D399;
+    margin-bottom: 16px;
+  }
+  .bento-stat {
+    font-size: 46px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #F8FAFC;
+    margin-bottom: 12px;
+  }
+  .bento-desc {
+    font-size: 21px;
+    line-height: 1.45;
+    color: rgba(203, 213, 225, 0.82);
+  }
+
+  /* Beat 7: Outro */
+  #outro-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  #outro-icon {
+    width: 148px;
+    height: 148px;
+    border-radius: 34px;
+    box-shadow:
+      0 30px 75px rgba(0, 0, 0, 0.7),
+      0 0 60px rgba(16, 185, 129, 0.28);
+    margin-bottom: 28px;
+  }
+  #outro-title {
+    font-size: 86px;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1.0;
+  }
+  #outro-sub {
+    margin-top: 14px;
+    font-size: 28px;
+    color: rgba(203, 213, 225, 0.86);
+    letter-spacing: -0.01em;
+  }
+  #brew-pill {
+    margin-top: 38px;
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 32px;
+    border-radius: 16px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.55), 0 0 40px rgba(16, 185, 129, 0.14);
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 23px;
+    color: #ECFDF5;
+  }
+  #brew-prompt { color: #34D399; font-weight: 700; }
+  #outro-meta {
+    margin-top: 20px;
+    font-size: 18px;
+    letter-spacing: 0.04em;
+    color: rgba(148, 163, 184, 0.78);
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bg-grid"></div>
+  <div id="orb-primary" class="orb"></div>
+  <div id="orb-secondary" class="orb"></div>
+
+  <!-- BEAT 1: 0.0 - 3.5s HOOK -->
+  <section id="beat1" class="beat">
+    <canvas id="hero-wave-canvas" width="1920" height="1080"></canvas>
+    <div id="beat1-lockup">
+      <div id="beat1-icon-wrap">
+        <img id="img-app-icon" src="/Assets/TremorAppIcon.svg" alt="Tremor App Icon" />
+      </div>
+      <div>
+        <div id="b1-eyebrow" class="eyebrow">MACOS MENU BAR · NATIVE SWIFT</div>
+        <h1 class="headline headline-lg">
+          <span class="line-mask"><span id="b1-l1" class="line-inner">Know before</span></span>
+          <span class="line-mask"><span id="b1-l2" class="line-inner">it <span class="accent-emerald">drops.</span></span></span>
+        </h1>
+        <p id="b1-sub" class="subcopy">A real-time network seismograph for your Mac.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 2 & 3: 3.5 - 14.0s MENU BAR + POPOVER + DROP PREDICTION -->
+  <section id="beat23" class="beat">
+    <div id="macos-menubar">
+      <span class="mb-sys">Wi-Fi</span>
+      <div id="mb-pill-slot">
+        <img id="img-mb-stable" src="/promo/assets/shots/menubar_stable.png" alt="" />
+        <img id="img-mb-drop" src="/promo/assets/shots/menubar_drop.png" alt="" style="opacity:0" />
+      </div>
+      <span class="mb-sys">Tue 9:41 AM</span>
+    </div>
+
+    <div id="b2-copy" class="editorial-left">
+      <div class="eyebrow">ULTRA-LIGHTWEIGHT MONITOR</div>
+      <h2 class="headline">
+        <span class="line-mask"><span id="b2-l1" class="line-inner">Lives quietly in</span></span>
+        <span class="line-mask"><span id="b2-l2" class="line-inner">your <span class="accent-emerald">menu bar.</span></span></span>
+      </h2>
+      <p id="b2-sub" class="subcopy">Zero Dock icon. ~288 KB/hr. Pure Swift &amp; CoreGraphics.</p>
+    </div>
+
+    <div id="b3-copy" class="editorial-left" style="opacity:0">
+      <div class="eyebrow" style="color:#FB7185">EARLY DROP PREDICTION</div>
+      <h2 class="headline">
+        <span class="line-mask"><span id="b3-l1" class="line-inner">Predicts drops</span></span>
+        <span class="line-mask"><span id="b3-l2" class="line-inner">before <span class="accent-coral">blackout.</span></span></span>
+      </h2>
+      <p id="b3-sub" class="subcopy">Detects rising latency slope, jitter &amp; packet loss before your call freezes.</p>
+    </div>
+
+    <div id="popover-stage">
+      <div id="popover-card">
+        <img id="img-pop-stable" src="/promo/assets/shots/popover_stable.png" alt="Tremor Stable Popover" />
+        <img id="img-pop-tremor" src="/promo/assets/shots/popover_tremor.png" alt="Tremor Warning Popover" style="opacity:0" />
+        <img id="img-pop-drop" src="/promo/assets/shots/popover_drop.png" alt="Tremor Drop Imminent Popover" style="opacity:0" />
+        <div id="popover-sheen"></div>
+      </div>
+    </div>
+
+    <div id="hud-toast-wrap" style="opacity:0">
+      <img src="/promo/assets/shots/hud_drop.png" alt="Tremor HUD Warning Banner" />
+    </div>
+  </section>
+
+  <!-- BEAT 4: 14.0 - 18.5s SPEED TEST & DATA SESSION -->
+  <section id="beat4" class="beat">
+    <div id="speed-stage">
+      <div id="speed-card">
+        <img src="/promo/assets/shots/popover_speed.png" alt="Tremor Speed Test and Data Session" />
+        <div id="speed-sheen"></div>
+      </div>
+    </div>
+
+    <div id="b4-copy" class="editorial-right">
+      <div class="eyebrow" style="color:#38BDF8">BENCHMARK &amp; METERED GUARD</div>
+      <h2 class="headline">
+        <span class="line-mask"><span id="b4-l1" class="line-inner">Speed &amp; data,</span></span>
+        <span class="line-mask"><span id="b4-l2" class="line-inner">on <span class="accent-cyan">demand.</span></span></span>
+      </h2>
+      <div class="feature-pills">
+        <div id="b4-p1" class="feature-pill"><span class="pill-dot" style="background:#38BDF8"></span>8s steady-state DL / UL benchmark</div>
+        <div id="b4-p2" class="feature-pill"><span class="pill-dot" style="background:#34D399"></span>Live Mac + Tremor-only byte counter</div>
+        <div id="b4-p3" class="feature-pill"><span class="pill-dot" style="background:#A78BFA"></span>Suspends automatically on Mac sleep</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 5: 18.5 - 24.5s HOME WI-FI ROOM HEAT MAP -->
+  <section id="beat5" class="beat">
+    <div id="heatmap-editorial">
+      <div class="eyebrow">OPT-IN PER SSID</div>
+      <h2 class="headline" style="font-size:66px">
+        <span class="line-mask"><span id="b5-l1" class="line-inner">Map every room’s</span></span>
+        <span class="line-mask"><span id="b5-l2" class="line-inner"><span class="accent-emerald">Wi-Fi score.</span></span></span>
+      </h2>
+      <p id="b5-sub" class="subcopy" style="font-size:24px;max-width:480px">
+        14-day baselines, automatic mesh BSSID switching, and anomaly alerts when a room drops.
+      </p>
+    </div>
+
+    <div id="heatmap-stage">
+      <div id="win-rooms" class="mac-window" style="width:740px;left:185px;top:40px;">
+        <div class="mac-titlebar">
+          <div class="traffic-lights"><span class="tl tl-r"></span><span class="tl tl-y"></span><span class="tl tl-g"></span></div>
+          <div class="mac-title">Tremor · Home Wi-Fi Heat Map</div>
+        </div>
+        <img src="/promo/assets/shots/heatmap_rooms.png" alt="Tremor Room Heat Map" />
+      </div>
+
+      <div id="win-floor" class="mac-window" style="width:740px;left:350px;top:48px;opacity:0">
+        <div class="mac-titlebar">
+          <div class="traffic-lights"><span class="tl tl-r"></span><span class="tl tl-y"></span><span class="tl tl-g"></span></div>
+          <div class="mac-title">Tremor · Home Wi-Fi Heat Map</div>
+        </div>
+        <img src="/promo/assets/shots/heatmap_floor.png" alt="Tremor Floor Map and Score Breakdown" />
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 6: 24.5 - 27.2s NATIVE CRAFTSMANSHIP -->
+  <section id="beat6" class="beat">
+    <div id="bento-bg-ghosts">
+      <img src="/promo/assets/shots/popover_stable.png" style="position:absolute;left:140px;top:120px;width:360px;border-radius:16px" alt="" />
+      <img src="/promo/assets/shots/heatmap_rooms.png" style="position:absolute;right:120px;bottom:80px;width:540px;border-radius:16px" alt="" />
+    </div>
+    <div id="bento-wrap">
+      <div id="b6-eyebrow" class="eyebrow">ENGINEERED FOR MACOS</div>
+      <h2 id="b6-title" class="headline" style="font-size:68px;text-align:center">Quietly engineered. Zero bloat.</h2>
+      <div id="bento-grid">
+        <div id="bc-1" class="bento-card">
+          <div class="bento-tag">NEGLIGIBLE FOOTPRINT</div>
+          <div class="bento-stat">20-byte ICMP</div>
+          <div class="bento-desc">~4.8 KB/min via Darwin sockets. Zero external tools spawned.</div>
+        </div>
+        <div id="bc-2" class="bento-card">
+          <div class="bento-tag">PURE NATIVE</div>
+          <div class="bento-stat">~18 MB RAM</div>
+          <div class="bento-desc">Swift, AppKit &amp; CoreGraphics. No Electron, no WebView.</div>
+        </div>
+        <div id="bc-3" class="bento-card">
+          <div class="bento-tag">LOCAL &amp; QUIET</div>
+          <div class="bento-stat">14-day local</div>
+          <div class="bento-desc">On-device baselines with silent idle-time GitHub updates.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEAT 7: 27.2 - 30.0s OUTRO -->
+  <section id="beat7" class="beat">
+    <canvas id="outro-wave-canvas" width="1920" height="1080" style="position:absolute;inset:0;width:1920px;height:1080px"></canvas>
+    <div id="outro-wrap">
+      <img id="outro-icon" src="/Assets/TremorAppIcon.svg" alt="Tremor" />
+      <div id="outro-title">Tremor</div>
+      <div id="outro-sub">The network seismograph for macOS.</div>
+      <div id="brew-pill"><span id="brew-prompt">$</span><span>brew install --cask splitwireml/tap/tremor</span></div>
+      <div id="outro-meta">macOS 13+ · Universal Apple Silicon &amp; Intel · Open Source</div>
+    </div>
+  </section>
+
+  <div id="vignette"></div>
+</div>
+
+<script>
+(() => {
+  const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const invLerp = (a, b, v) => a === b ? 1 : clamp((v - a) / (b - a));
+  const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+  const easeInOutCubic = x => {
+    const t = clamp(x);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
+  const easeOutBack = x => {
+    const t = clamp(x);
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  };
+  const rangeEase = (t, t0, t1, fn = easeOutCubic) => fn(invLerp(t0, t1, t));
+  const fadeWindow = (t, in0, in1, out0, out1) => {
+    if (t < in0 || t > out1) return 0;
+    if (t < in1) return easeOutCubic(invLerp(in0, in1, t));
+    if (t > out0) return 1 - easeInOutCubic(invLerp(out0, out1, t));
+    return 1;
+  };
+
+  const $ = id => document.getElementById(id);
+  const heroCanvas = $("hero-wave-canvas");
+  const heroCtx = heroCanvas.getContext("2d");
+  const outroCanvas = $("outro-wave-canvas");
+  const outroCtx = outroCanvas.getContext("2d");
+
+  function drawHeroWave(t) {
+    heroCtx.clearRect(0, 0, 1920, 1080);
+    const alpha = fadeWindow(t, 0.0, 0.25, 1.35, 2.3);
+    if (alpha <= 0.001) return;
+
+    const progress = clamp(invLerp(0.05, 1.35, t));
+    const startX = 180;
+    const endX = 1740;
+    const currentEndX = lerp(startX, endX, easeOutCubic(progress));
+    const midY = 540;
+
+    const sampleY = x => {
+      const u = (x - startX) / (endX - startX);
+      // Quiet seismic ripples + iconic signature spike around u = 0.44..0.58
+      let y = Math.sin(u * 46) * 5 + Math.sin(u * 19) * 3;
+      const spike =
+        Math.exp(-Math.pow((u - 0.43) / 0.015, 2)) * 42 -
+        Math.exp(-Math.pow((u - 0.465) / 0.017, 2)) * 210 +
+        Math.exp(-Math.pow((u - 0.505) / 0.019, 2)) * 165 -
+        Math.exp(-Math.pow((u - 0.545) / 0.016, 2)) * 78 +
+        Math.exp(-Math.pow((u - 0.575) / 0.018, 2)) * 28;
+      return midY + y + spike;
+    };
+
+    heroCtx.save();
+    heroCtx.globalAlpha = alpha;
+    heroCtx.lineCap = "round";
+    heroCtx.lineJoin = "round";
+
+    // Underglow
+    heroCtx.beginPath();
+    for (let x = startX; x <= currentEndX; x += 4) {
+      const y = sampleY(x);
+      if (x === startX) heroCtx.moveTo(x, y);
+      else heroCtx.lineTo(x, y);
+    }
+    heroCtx.strokeStyle = "rgba(16, 185, 129, 0.24)";
+    heroCtx.lineWidth = 22;
+    heroCtx.stroke();
+
+    // Primary trace
+    const grad = heroCtx.createLinearGradient(startX, 0, endX, 0);
+    grad.addColorStop(0, "rgba(52, 211, 153, 0.25)");
+    grad.addColorStop(0.45, "#10B981");
+    grad.addColorStop(0.75, "#22D3EE");
+    grad.addColorStop(1, "#A7F3D0");
+    heroCtx.strokeStyle = grad;
+    heroCtx.lineWidth = 5.5;
+    heroCtx.stroke();
+
+    // Leading phosphor dot
+    const leadY = sampleY(currentEndX);
+    heroCtx.beginPath();
+    heroCtx.arc(currentEndX, leadY, 16, 0, Math.PI * 2);
+    heroCtx.fillStyle = "rgba(52, 211, 153, 0.28)";
+    heroCtx.fill();
+
+    heroCtx.beginPath();
+    heroCtx.arc(currentEndX, leadY, 6.5, 0, Math.PI * 2);
+    heroCtx.fillStyle = "#ECFDF5";
+    heroCtx.fill();
+    heroCtx.restore();
+  }
+
+  function drawOutroWave(t) {
+    outroCtx.clearRect(0, 0, 1920, 1080);
+    const alpha = fadeWindow(t, 27.15, 27.55, 29.75, 30.0);
+    if (alpha <= 0.001) return;
+    const drawP = rangeEase(t, 27.15, 28.5, easeOutCubic);
+    outroCtx.save();
+    outroCtx.globalAlpha = alpha * 0.32;
+    outroCtx.beginPath();
+    const x0 = 120;
+    const x1 = lerp(120, 1800, drawP);
+    for (let x = x0; x <= x1; x += 6) {
+      const u = (x - 120) / 1680;
+      const y = 315 + Math.sin(u * 38 + t * 2) * 3.5;
+      if (x === x0) outroCtx.moveTo(x, y);
+      else outroCtx.lineTo(x, y);
+    }
+    outroCtx.strokeStyle = "#10B981";
+    outroCtx.lineWidth = 2.5;
+    outroCtx.stroke();
+    outroCtx.restore();
+  }
+
+  function animateLine(el, t, t0, t1, yFrom = 84) {
+    const p = rangeEase(t, t0, t1, easeOutCubic);
+    el.style.transform = `translate3d(0, ${(1 - p) * yFrom}px, 0)`;
+    el.style.opacity = clamp(p * 1.4);
+  }
+
+  function updateAmbientStudio(t) {
+    // Grid gentle drift
+    const gx = (t * 6) % 96;
+    const gy = (t * 3) % 96;
+    $("bg-grid").style.transform = `translate3d(${-gx}px, ${-gy}px, 0)`;
+
+    // Ambient orb color shift: emerald -> amber/coral (8..14s) -> cyan (14..18.5s) -> emerald
+    const coralAmt = fadeWindow(t, 8.2, 10.2, 13.4, 14.4);
+    const cyanAmt = fadeWindow(t, 13.8, 14.8, 17.9, 18.9);
+
+    const r = Math.round(lerp(lerp(16, 239, coralAmt), 34, cyanAmt));
+    const g = Math.round(lerp(lerp(185, 68, coralAmt), 211, cyanAmt));
+    const b = Math.round(lerp(lerp(129, 68, coralAmt), 238, cyanAmt));
+
+    const orbX = 280 + Math.sin(t * 0.45) * 140 + (t > 14 && t < 18.5 ? -220 : 0);
+    const orbY = -100 + Math.cos(t * 0.35) * 65;
+    $("orb-primary").style.transform = `translate3d(${orbX - 300}px, ${orbY + 120}px, 0)`;
+    $("orb-primary").style.background = `radial-gradient(circle, rgba(${r},${g},${b},0.24) 0%, rgba(${r},${g},${b},0.11) 34%, rgba(${r},${g},${b},0.025) 64%, rgba(${r},${g},${b},0) 80%)`;
+
+    const orb2X = 880 - Math.sin(t * 0.35) * 120;
+    const orb2Y = 80 + Math.sin(t * 0.5) * 80;
+    $("orb-secondary").style.transform = `translate3d(${orb2X - 880}px, ${orb2Y - 80}px, 0)`;
+  }
+
+  window.renderAt = function renderAt(t) {
+    updateAmbientStudio(t);
+
+    // BEAT 1: 0.00 - 3.55s
+    const b1Op = fadeWindow(t, 0.0, 0.2, 3.15, 3.55);
+    $("beat1").style.opacity = b1Op;
+    if (b1Op > 0) {
+      drawHeroWave(t);
+      const lockupIn = rangeEase(t, 0.72, 1.48, easeOutCubic);
+      const iconScale = lerp(0.76, 1.0, rangeEase(t, 0.72, 1.42, easeOutBack));
+      const driftOut = rangeEase(t, 3.15, 3.55, easeInOutCubic);
+      $("beat1-lockup").style.opacity = clamp(lockupIn * 1.25);
+      $("beat1-lockup").style.transform = `translate3d(0, ${lerp(28, 0, lockupIn) - driftOut * 24}px, 0)`;
+      $("beat1-icon-wrap").style.transform = `scale(${iconScale})`;
+      $("b1-eyebrow").style.opacity = rangeEase(t, 0.88, 1.35);
+      animateLine($("b1-l1"), t, 0.92, 1.48);
+      animateLine($("b1-l2"), t, 1.05, 1.62);
+      const subP = rangeEase(t, 1.28, 1.80);
+      $("b1-sub").style.opacity = subP;
+      $("b1-sub").style.transform = `translate3d(0, ${(1 - subP) * 18}px, 0)`;
+    }
+
+    // BEAT 2 & 3: 3.40 - 14.15s
+    const b23Op = fadeWindow(t, 3.35, 3.75, 13.65, 14.15);
+    $("beat23").style.opacity = b23Op;
+    if (b23Op > 0) {
+      // Menu bar zoom hook (3.5..4.8s) -> settles cleanly to 1.0
+      const mbZoom = 1.0 + 0.55 * (1.0 - rangeEase(t, 4.15, 5.15, easeInOutCubic)) * rangeEase(t, 3.45, 3.95, easeOutCubic);
+      const mbIn = rangeEase(t, 3.40, 3.85);
+      $("macos-menubar").style.opacity = mbIn;
+      $("macos-menubar").style.transform = `translate3d(0, ${(1 - mbIn) * -22}px, 0) scale(${mbZoom})`;
+
+      // Switch menu bar pill from stable -> drop at 10.1s
+      const mbDropAmt = rangeEase(t, 10.05, 10.35);
+      $("img-mb-stable").style.opacity = 1 - mbDropAmt;
+      $("img-mb-drop").style.opacity = mbDropAmt;
+
+      // Popover card unfolds under menu bar at 4.1s; shifts slightly left & down when HUD toast appears at 10.35s
+      const popIn = rangeEase(t, 4.10, 4.85, easeOutCubic);
+      const popOutShift = rangeEase(t, 13.65, 14.15, easeInOutCubic);
+      const hudShift = fadeWindow(t, 10.15, 10.85, 13.55, 14.10);
+      const camPush = fadeWindow(t, 8.3, 10.2, 13.4, 14.1);
+      const popScale = lerp(0.92, 1.0, popIn) + camPush * 0.03 - hudShift * 0.06;
+      const rotY = lerp(-12, -5.5, popIn) + camPush * 2.5;
+      const rotX = lerp(4, 2.2, popIn) - camPush * 1.0;
+      const floatY = Math.sin((t - 4.0) * 1.3) * 4.0;
+      const popX = -hudShift * 95 - popOutShift * 40;
+      const popY = lerp(36, 0, popIn) + floatY + hudShift * 108 - popOutShift * 26;
+
+      $("popover-card").style.opacity = popIn;
+      $("popover-card").style.transform =
+        `translate3d(${popX}px, ${popY}px, 0) scale(${popScale}) rotateY(${rotY}deg) rotateX(${rotX}deg)`;
+
+      // Specular sheen sweep
+      const sheenX = lerp(-900, 900, rangeEase(t, 4.4, 5.8, easeInOutCubic));
+      $("popover-sheen").style.transform = `translate3d(${sheenX}px, 0, 0)`;
+
+      // Crossfade stable -> tremor (8.3s) -> drop (10.0s)
+      const tremorAmt = rangeEase(t, 8.25, 8.85);
+      const dropAmt = rangeEase(t, 9.95, 10.50);
+      $("img-pop-stable").style.opacity = 1 - tremorAmt;
+      $("img-pop-tremor").style.opacity = tremorAmt * (1 - dropAmt);
+      $("img-pop-drop").style.opacity = dropAmt;
+
+      // HUD Toast slides in at 10.35s
+      const hudIn = rangeEase(t, 10.35, 10.95, easeOutBack);
+      const hudFade = fadeWindow(t, 10.35, 10.65, 13.60, 14.05);
+      $("hud-toast-wrap").style.opacity = hudFade;
+      $("hud-toast-wrap").style.transform = `translate3d(${(1 - hudIn) * 90}px, ${(1 - hudIn) * -14}px, 0) scale(${lerp(0.94, 1.0, clamp(hudIn))})`;
+
+      // Beat 2 Copy (3.6..8.1s) vs Beat 3 Copy (8.2..13.8s)
+      const b2Vis = fadeWindow(t, 3.60, 4.05, 7.80, 8.25);
+      $("b2-copy").style.opacity = b2Vis;
+      if (b2Vis > 0) {
+        animateLine($("b2-l1"), t, 3.65, 4.20);
+        animateLine($("b2-l2"), t, 3.78, 4.35);
+        const s2 = rangeEase(t, 4.00, 4.50);
+        $("b2-sub").style.opacity = s2;
+        $("b2-sub").style.transform = `translate3d(0, ${(1 - s2) * 16}px, 0)`;
+      }
+
+      const b3Vis = fadeWindow(t, 8.15, 8.65, 13.65, 14.10);
+      $("b3-copy").style.opacity = b3Vis;
+      if (b3Vis > 0) {
+        animateLine($("b3-l1"), t, 8.20, 8.75);
+        animateLine($("b3-l2"), t, 8.33, 8.88);
+        const s3 = rangeEase(t, 8.55, 9.05);
+        $("b3-sub").style.opacity = s3;
+        $("b3-sub").style.transform = `translate3d(0, ${(1 - s3) * 16}px, 0)`;
+      }
+    }
+
+    // BEAT 4: 13.95 - 18.65s SPEED TEST & DATA SESSION
+    const b4Op = fadeWindow(t, 13.90, 14.35, 18.15, 18.65);
+    $("beat4").style.opacity = b4Op;
+    if (b4Op > 0) {
+      const spIn = rangeEase(t, 13.95, 14.65, easeOutCubic);
+      const spRotY = lerp(12, 6.5, spIn);
+      const spFloat = Math.sin((t - 14.0) * 1.4) * 5.0;
+      $("speed-card").style.transform =
+        `translate3d(${lerp(-60, 0, spIn)}px, ${lerp(30, 0, spIn) + spFloat}px, 0) scale(${lerp(0.94, 1.0, spIn)}) rotateY(${spRotY}deg) rotateX(2deg)`;
+
+      const spSheen = lerp(-900, 900, rangeEase(t, 14.5, 16.0, easeInOutCubic));
+      $("speed-sheen").style.transform = `translate3d(${spSheen}px, 0, 0)`;
+
+      animateLine($("b4-l1"), t, 14.05, 14.55);
+      animateLine($("b4-l2"), t, 14.18, 14.68);
+      ["b4-p1", "b4-p2", "b4-p3"].forEach((id, i) => {
+        const p = rangeEase(t, 14.40 + i * 0.22, 14.90 + i * 0.22);
+        $(id).style.opacity = p;
+        $(id).style.transform = `translate3d(${(1 - p) * 28}px, 0, 0)`;
+      });
+    }
+
+    // BEAT 5: 18.45 - 24.65s ROOM HEAT MAP & FLOOR MAP
+    const b5Op = fadeWindow(t, 18.40, 18.90, 24.15, 24.65);
+    $("beat5").style.opacity = b5Op;
+    if (b5Op > 0) {
+      animateLine($("b5-l1"), t, 18.50, 19.05);
+      animateLine($("b5-l2"), t, 18.63, 19.18);
+      const s5 = rangeEase(t, 18.85, 19.35);
+      $("b5-sub").style.opacity = s5;
+      $("b5-sub").style.transform = `translate3d(0, ${(1 - s5) * 16}px, 0)`;
+
+      const rIn = rangeEase(t, 18.50, 19.25, easeOutCubic);
+      const shift = rangeEase(t, 21.30, 22.10, easeInOutCubic);
+
+      // Rooms window slides into center-right, then steps back left-rear in 3D parallax
+      const roomsX = lerp(70, 0, rIn) - shift * 195;
+      const roomsY = lerp(34, 0, rIn) + shift * 18;
+      const roomsScale = lerp(0.92, 1.0, rIn) - shift * 0.14;
+      const roomsRotY = lerp(-8, -3, rIn) - shift * 5;
+      $("win-rooms").style.opacity = lerp(1.0, 0.56, shift);
+      $("win-rooms").style.transform =
+        `translate3d(${roomsX}px, ${roomsY}px, 0) scale(${roomsScale}) rotateY(${roomsRotY}deg)`;
+
+      // Floor Map window glides into foreground right at 21.35s
+      const fIn = rangeEase(t, 21.35, 22.15, easeOutCubic);
+      $("win-floor").style.opacity = fIn;
+      $("win-floor").style.transform =
+        `translate3d(${lerp(90, 0, fIn)}px, ${lerp(36, 0, fIn)}px, 0) scale(${lerp(0.92, 0.96, fIn)}) rotateY(${lerp(-10, -4, fIn)}deg)`;
+    }
+
+    // BEAT 6: 24.45 - 27.30s CRAFTSMANSHIP BENTO STRIP
+    const b6Op = fadeWindow(t, 24.40, 24.80, 26.90, 27.30);
+    $("beat6").style.opacity = b6Op;
+    if (b6Op > 0) {
+      const t6 = rangeEase(t, 24.48, 24.95);
+      $("b6-eyebrow").style.opacity = t6;
+      $("b6-title").style.opacity = t6;
+      $("b6-title").style.transform = `translate3d(0, ${(1 - t6) * 20}px, 0)`;
+      ["bc-1", "bc-2", "bc-3"].forEach((id, i) => {
+        const p = rangeEase(t, 24.62 + i * 0.14, 25.12 + i * 0.14, easeOutCubic);
+        $(id).style.opacity = p;
+        $(id).style.transform = `translate3d(0, ${(1 - p) * 32}px, 0) scale(${lerp(0.95, 1.0, p)})`;
+      });
+    }
+
+    // BEAT 7: 27.15 - 30.00s OUTRO CTA
+    const b7Op = fadeWindow(t, 27.10, 27.55, 29.75, 30.00);
+    $("beat7").style.opacity = b7Op;
+    if (b7Op > 0) {
+      drawOutroWave(t);
+      const i7 = rangeEase(t, 27.20, 27.80, easeOutBack);
+      $("outro-icon").style.transform = `scale(${lerp(0.75, 1.0, i7)})`;
+      $("outro-icon").style.opacity = clamp(i7 * 1.4);
+
+      const t7 = rangeEase(t, 27.35, 27.85);
+      $("outro-title").style.opacity = t7;
+      $("outro-title").style.transform = `translate3d(0, ${(1 - t7) * 22}px, 0)`;
+
+      const s7 = rangeEase(t, 27.50, 28.00);
+      $("outro-sub").style.opacity = s7;
+      $("outro-sub").style.transform = `translate3d(0, ${(1 - s7) * 18}px, 0)`;
+
+      const p7 = rangeEase(t, 27.68, 28.20, easeOutCubic);
+      $("brew-pill").style.opacity = p7;
+      $("brew-pill").style.transform = `translate3d(0, ${(1 - p7) * 20}px, 0) scale(${lerp(0.96, 1.0, p7)})`;
+
+      $("outro-meta").style.opacity = rangeEase(t, 27.95, 28.45);
+    }
+  };
+
+  // Decode all images cleanly before reporting ready
+  Promise.all(
+    Array.from(document.images).map(img =>
+      img.complete ? img.decode().catch(() => {}) : new Promise(res => {
+        img.onload = () => img.decode().catch(() => {}).finally(res);
+        img.onerror = res;
+      })
+    )
+  ).then(() => {
+    window.renderAt(0);
+    window.__SCENE_READY = true;
+  });
+})();
+</script>
+</body>
+</html>
