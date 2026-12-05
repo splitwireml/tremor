@@ -63,7 +63,7 @@ final class MonitorController {
     private var dataTimerTask: Task<Void, Never>?
     private var wifiPollTask: Task<Void, Never>?
     private var updateLoopTask: Task<Void, Never>?
-    private var lastAutoRoomSampleDate: Date?
+    private(set) var lastAutoRoomSampleDate: Date?
     private var sleepObservers: [NSObjectProtocol] = []
     private var suspendedForSleep: Bool = false
     private var sequence: UInt16 = 0
@@ -71,6 +71,9 @@ final class MonitorController {
     private var healthBucketTickCounter: Int = 0
     private var heatMapDirtyFromTicks: Bool = false
     private var lastDetectedLiveSSID: String?
+    private var lastObservedBSSID: String?
+
+    private static let autoRoomSampleIntervalSeconds: TimeInterval = 120
 
     init() {
         let loadedSettings = Self.loadSettings()
@@ -385,6 +388,8 @@ final class MonitorController {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.suspendedForSleep = false
+                self.lastAutoRoomSampleDate = nil
+                self.lastObservedBSSID = nil
                 if !self.isPaused && !self.isSimulatingTunnel {
                     self.startProbeLoop()
                 }
@@ -400,6 +405,30 @@ final class MonitorController {
     }
 
     // MARK: - Opt-In Wi-Fi Room Heat Map
+
+    var currentOptedInProfile: SSIDHeatMapProfile? {
+        guard let ssid = currentWiFi?.ssid, !ssid.isEmpty,
+              let profile = heatMapStore.profiles[ssid],
+              profile.isOptedIn else {
+            return nil
+        }
+        return profile
+    }
+
+    var autoSampleStatusText: String {
+        guard let last = lastAutoRoomSampleDate else {
+            return "Auto · every 2m"
+        }
+        let elapsed = max(0, Int(Date().timeIntervalSince(last)))
+        if elapsed < 5 {
+            return "Auto · just now"
+        }
+        if elapsed < 60 {
+            return "Auto · \(elapsed)s ago"
+        }
+        let mins = elapsed / 60
+        return "Auto · \(mins)m ago"
+    }
 
     var currentSSIDRating: WiFiRating? {
         guard let ssid = currentWiFi?.ssid, !ssid.isEmpty else { return nil }
@@ -427,19 +456,31 @@ final class MonitorController {
         let reading = wifiMonitor.readCurrentSignal()
         currentWiFi = reading
 
-        if let ssid = reading?.ssid, !ssid.isEmpty {
+        if let reading, let ssid = reading.ssid, !ssid.isEmpty {
             let wasKnown = (heatMapStore.profiles[ssid] != nil)
             heatMapStore.registerSeenSSID(ssid)
             if ssid != lastDetectedLiveSSID {
                 lastDetectedLiveSSID = ssid
                 selectedHeatMapSSID = ssid
+                lastObservedBSSID = nil
             } else if selectedHeatMapSSID == nil {
                 selectedHeatMapSSID = ssid
             }
+
+            if heatMapStore.profiles[ssid]?.isOptedIn == true,
+               let normalizedBSSID = WiFiHeatMapStore.normalizeBSSID(reading.bssid),
+               normalizedBSSID != lastObservedBSSID {
+                lastObservedBSSID = normalizedBSSID
+                if heatMapStore.autoMatchActiveSpot(ssid: ssid, bssid: normalizedBSSID) != nil {
+                    Self.saveHeatMapStore(heatMapStore)
+                    lastAutoRoomSampleDate = nil
+                }
+            }
+
             if !wasKnown {
                 Self.saveHeatMapStore(heatMapStore)
             }
-            maybeAutoSampleActiveRoom(reading: reading!)
+            maybeAutoSampleActiveRoom(reading: reading)
         } else if selectedHeatMapSSID == nil {
             selectedHeatMapSSID = heatMapStore.sortedProfiles.first?.ssid
         }
@@ -479,6 +520,18 @@ final class MonitorController {
         addAndSampleRoomSpot(ssid: ssid, name: name, x: slot.0, y: slot.1)
     }
 
+    func addAnotherSpotInRoom(ssid: String, baseName: String) {
+        let existing = heatMapStore.profiles[ssid]?.spots.map(\.name) ?? []
+        let uniqueName = WiFiHeatMapStore.nextSpotName(baseName: baseName, existingNames: existing)
+        addQuickRoomAndSample(ssid: ssid, name: uniqueName)
+    }
+
+    func selectRoomSpotAndSample(ssid: String, spotID: UUID) {
+        heatMapStore.setActiveSpot(ssid: ssid, spotID: spotID)
+        Self.saveHeatMapStore(heatMapStore)
+        sampleActiveRoomSpot(ssid: ssid)
+    }
+
     func addAndSampleRoomSpot(ssid: String, name: String, x: Double, y: Double) {
         guard heatMapStore.profiles[ssid]?.isOptedIn == true else { return }
         wifiMonitor.refreshCoordinateOnceIfAuthorized()
@@ -491,8 +544,10 @@ final class MonitorController {
             x: x,
             y: y,
             latitude: reading?.latitude,
-            longitude: reading?.longitude
+            longitude: reading?.longitude,
+            bssid: reading?.bssid
         )
+        lastAutoRoomSampleDate = Date()
         recordMeasurement(ssid: ssid, spotID: spot.id, reading: reading, downloadMbps: nil)
     }
 
@@ -505,6 +560,7 @@ final class MonitorController {
         wifiMonitor.refreshCoordinateOnceIfAuthorized()
         let reading = wifiMonitor.readCurrentSignal()
         currentWiFi = reading
+        lastAutoRoomSampleDate = Date()
         recordMeasurement(ssid: ssid, spotID: spotID, reading: reading, downloadMbps: nil)
     }
 
@@ -547,7 +603,8 @@ final class MonitorController {
             return
         }
         let now = Date()
-        if let last = lastAutoRoomSampleDate, now.timeIntervalSince(last) < 300 {
+        if let last = lastAutoRoomSampleDate,
+           now.timeIntervalSince(last) < Self.autoRoomSampleIntervalSeconds {
             return
         }
         lastAutoRoomSampleDate = now
@@ -595,6 +652,7 @@ final class MonitorController {
             measurement: measurement,
             latitude: reading?.latitude,
             longitude: reading?.longitude,
+            bssid: reading?.bssid,
             now: now
         )
         Self.saveHeatMapStore(heatMapStore)

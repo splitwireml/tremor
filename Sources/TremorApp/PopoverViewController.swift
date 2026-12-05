@@ -40,6 +40,20 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let dataToggleButton = NSButton(title: "Stop", target: nil, action: nil)
     private let dataResetButton = NSButton(title: "", target: nil, action: nil)
 
+    // Ubiquitous opted-in room switcher pill
+    private struct PopoverRoomEntry: Equatable {
+        let token: String
+        let title: String
+        let isSeparator: Bool
+    }
+    private static let popoverAddSpotSentinel = "__tremor_popover_add_spot__"
+    private let roomLocationCard = NSView()
+    private let roomDotView = NSView()
+    private let popoverRoomPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let autoSampleLabel = NSTextField(labelWithString: "Auto · every 2m")
+    private var cachedPopoverRoomEntries: [PopoverRoomEntry] = []
+    private var isPopoverRoomMenuOpen: Bool = false
+
     // Actions
     private let speedButton = NSButton(title: "Speed Test", target: nil, action: nil)
     private let simulateButton = NSButton(title: "Simulate Tunnel", target: nil, action: nil)
@@ -84,6 +98,10 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     init(controller: MonitorController) {
         self.controller = controller
         super.init(nibName: nil, bundle: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     required init?(coder: NSCoder) {
@@ -251,10 +269,15 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
             speedDetailLabel.stringValue = "Check connection"
         }
 
+        // Ubiquitous opted-in room switcher
+        let wasRoomCardHidden = roomLocationCard.isHidden
+        syncPopoverRoomSwitcher()
+
         if view.window != nil &&
             (wasPanelHidden != speedPanel.isHidden ||
              wasProgressHidden != speedProgressTrack.isHidden ||
-             wasColumnsHidden != speedColumnsStack.isHidden) {
+             wasColumnsHidden != speedColumnsStack.isHidden ||
+             wasRoomCardHidden != roomLocationCard.isHidden) {
             onLayoutChange?(fittingPopoverSize())
         }
 
@@ -332,6 +355,8 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
         mainStack.addArrangedSubview(buildTelemetryStrip())
         mainStack.addArrangedSubview(buildDataUsageCard())
+        mainStack.addArrangedSubview(buildRoomLocationCard())
+        roomLocationCard.isHidden = (controller.currentOptedInProfile == nil)
         mainStack.addArrangedSubview(buildActionsRow())
 
         buildSpeedPanel()
@@ -566,6 +591,131 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         ])
 
         return dataUsageCard
+    }
+
+    private func buildRoomLocationCard() -> NSView {
+        roomLocationCard.wantsLayer = true
+        roomLocationCard.layer?.cornerRadius = 8
+        roomLocationCard.layer?.borderWidth = 1
+        roomLocationCard.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.32).cgColor
+        roomLocationCard.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.34).cgColor
+        roomLocationCard.translatesAutoresizingMaskIntoConstraints = false
+        roomLocationCard.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
+
+        roomDotView.wantsLayer = true
+        roomDotView.layer?.cornerRadius = 3
+        roomDotView.translatesAutoresizingMaskIntoConstraints = false
+        roomDotView.widthAnchor.constraint(equalToConstant: 6).isActive = true
+        roomDotView.heightAnchor.constraint(equalToConstant: 6).isActive = true
+
+        popoverRoomPopup.controlSize = .small
+        popoverRoomPopup.target = self
+        popoverRoomPopup.action = #selector(handlePopoverRoomChanged)
+        popoverRoomPopup.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePopoverRoomMenuWillOpen),
+            name: NSPopUpButton.willPopUpNotification,
+            object: popoverRoomPopup
+        )
+        if let menu = popoverRoomPopup.menu {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handlePopoverRoomMenuDidClose),
+                name: NSMenu.didEndTrackingNotification,
+                object: menu
+            )
+        }
+
+        autoSampleLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        autoSampleLabel.textColor = .tertiaryLabelColor
+        autoSampleLabel.alignment = .right
+        autoSampleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let row = NSStackView(views: [roomDotView, popoverRoomPopup, autoSampleLabel])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        roomLocationCard.addSubview(row)
+
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: roomLocationCard.topAnchor, constant: 6),
+            row.bottomAnchor.constraint(equalTo: roomLocationCard.bottomAnchor, constant: -6),
+            row.leadingAnchor.constraint(equalTo: roomLocationCard.leadingAnchor, constant: 10),
+            row.trailingAnchor.constraint(equalTo: roomLocationCard.trailingAnchor, constant: -10)
+        ])
+
+        return roomLocationCard
+    }
+
+    private func syncPopoverRoomSwitcher() {
+        guard let profile = controller.currentOptedInProfile else {
+            roomLocationCard.isHidden = true
+            return
+        }
+
+        roomLocationCard.isHidden = false
+        roomDotView.layer?.backgroundColor = (
+            profile.activeSpotID != nil
+                ? VectorIcons.statusColor(for: .stable)
+                : NSColor.tertiaryLabelColor
+        ).cgColor
+        autoSampleLabel.stringValue = profile.activeSpotID != nil
+            ? controller.autoSampleStatusText
+            : "Pick room"
+
+        guard !isPopoverRoomMenuOpen && RunLoop.current.currentMode != .eventTracking else {
+            return
+        }
+
+        var entries: [PopoverRoomEntry] = profile.spots.map { spot in
+            let suffix: String
+            if let score = spot.latestMeasurement?.qualityScore {
+                let grade = WiFiGrade.from(score: score).rawValue
+                suffix = " · \(grade)"
+            } else {
+                suffix = ""
+            }
+            return PopoverRoomEntry(
+                token: spot.id.uuidString,
+                title: "\(spot.name)\(suffix)",
+                isSeparator: false
+            )
+        }
+        if !entries.isEmpty {
+            entries.append(PopoverRoomEntry(token: "__sep__", title: "", isSeparator: true))
+        }
+        entries.append(
+            PopoverRoomEntry(
+                token: Self.popoverAddSpotSentinel,
+                title: entries.isEmpty ? "Add first room…" : "+ Add Spot…",
+                isSeparator: false
+            )
+        )
+
+        if entries != cachedPopoverRoomEntries || popoverRoomPopup.numberOfItems == 0 {
+            popoverRoomPopup.removeAllItems()
+            for entry in entries {
+                if entry.isSeparator {
+                    popoverRoomPopup.menu?.addItem(NSMenuItem.separator())
+                } else {
+                    let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
+                    item.representedObject = entry.token
+                    popoverRoomPopup.menu?.addItem(item)
+                }
+            }
+            cachedPopoverRoomEntries = entries
+        }
+
+        if let activeID = profile.activeSpotID,
+           let idx = entries.firstIndex(where: { !$0.isSeparator && $0.token == activeID.uuidString }),
+           popoverRoomPopup.indexOfSelectedItem != idx {
+            popoverRoomPopup.selectItem(at: idx)
+        } else if profile.spots.isEmpty && popoverRoomPopup.indexOfSelectedItem != 0 {
+            popoverRoomPopup.selectItem(at: 0)
+        }
     }
 
     private func buildActionsRow() -> NSView {
@@ -1005,6 +1155,43 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func handleOpenGuideClick() {
         onOpenOnboarding?()
+    }
+
+    @objc private func handlePopoverRoomMenuWillOpen() {
+        isPopoverRoomMenuOpen = true
+    }
+
+    @objc private func handlePopoverRoomMenuDidClose() {
+        isPopoverRoomMenuOpen = false
+        DispatchQueue.main.async { [weak self] in
+            self?.refreshUI()
+        }
+    }
+
+    @objc private func handlePopoverRoomChanged() {
+        let token: String?
+        if let rep = popoverRoomPopup.selectedItem?.representedObject as? String {
+            token = rep
+        } else {
+            let idx = popoverRoomPopup.indexOfSelectedItem
+            token = (idx >= 0 && idx < cachedPopoverRoomEntries.count && !cachedPopoverRoomEntries[idx].isSeparator)
+                ? cachedPopoverRoomEntries[idx].token
+                : nil
+        }
+        guard let token else { return }
+
+        if token == Self.popoverAddSpotSentinel {
+            refreshUI()
+            onOpenHeatMap?()
+            return
+        }
+
+        guard let spotID = UUID(uuidString: token),
+              let ssid = controller.currentOptedInProfile?.ssid else {
+            return
+        }
+        controller.selectRoomSpotAndSample(ssid: ssid, spotID: spotID)
+        refreshUI()
     }
 
     @objc private func handleTargetPresetChanged() {

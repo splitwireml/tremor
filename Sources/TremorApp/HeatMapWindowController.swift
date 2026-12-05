@@ -50,6 +50,7 @@ final class HeatMapWindowController: NSWindowController {
     private let inspectorCard = NSView()
     private let inspectorTitleLabel = NSTextField(labelWithString: "")
     private let inspectorMetricsLabel = NSTextField(labelWithString: "")
+    private let addSubSpotButton = NSButton(title: "+ Spot", target: nil, action: nil)
     private let sampleNowButton = NSButton(title: "Sample Now", target: nil, action: nil)
     private let speedTestRoomButton = NSButton(title: "Speed Test", target: nil, action: nil)
     private let removeSpotButton = NSButton(title: "Remove", target: nil, action: nil)
@@ -113,7 +114,8 @@ final class HeatMapWindowController: NSWindowController {
         if let wifi = controller.currentWiFi {
             let ssidDisplay = wifi.ssid ?? "SSID hidden by macOS"
             let rateStr = wifi.linkRateMbps > 0 ? " · \(Int(wifi.linkRateMbps.rounded())) Mbps" : ""
-            liveRadioLabel.stringValue = "\(ssidDisplay) · \(wifi.rssiDbm) dBm · \(wifi.bandLabel)\(rateStr)"
+            let autoStr = (isOptedIn && currentProfile?.activeSpotID != nil) ? " · \(controller.autoSampleStatusText)" : ""
+            liveRadioLabel.stringValue = "\(ssidDisplay) · \(wifi.rssiDbm) dBm · \(wifi.bandLabel)\(rateStr)\(autoStr)"
             detectButton.isHidden = (wifi.ssid != nil)
             detectButton.title = "Unlock Wi-Fi Name"
         } else {
@@ -166,6 +168,7 @@ final class HeatMapWindowController: NSWindowController {
             tilesContainerView.update(
                 profile: profile,
                 store: store,
+                liveBSSID: WiFiHeatMapStore.normalizeBSSID(controller.currentWiFi?.bssid),
                 containerWidth: max(460, tilesScrollView.contentSize.width)
             )
         }
@@ -237,17 +240,9 @@ final class HeatMapWindowController: NSWindowController {
     }
 
     private func rebuildPresetChips(existingSpots: [RoomSpot]) {
-        let existingNames = Set(existingSpots.map { $0.name.lowercased() })
-        let missing = Self.presetRoomNames.filter { !existingNames.contains($0.lowercased()) }
-
         for view in presetChipsRow.arrangedSubviews {
             presetChipsRow.removeArrangedSubview(view)
             view.removeFromSuperview()
-        }
-
-        if missing.isEmpty {
-            presetChipsRow.isHidden = true
-            return
         }
 
         presetChipsRow.isHidden = false
@@ -256,11 +251,19 @@ final class HeatMapWindowController: NSWindowController {
         quickLabel.textColor = .secondaryLabelColor
         presetChipsRow.addArrangedSubview(quickLabel)
 
-        for name in missing {
+        for name in Self.presetRoomNames {
+            let existingCount = existingSpots.filter {
+                let lower = $0.name.lowercased()
+                let pLower = name.lowercased()
+                return lower == pLower || lower.hasPrefix("\(pLower) ·")
+            }.count
             let btn = NSButton(title: "+ \(name)", target: self, action: #selector(handleQuickPresetTap(_:)))
             btn.bezelStyle = .rounded
             btn.controlSize = .small
             btn.identifier = NSUserInterfaceItemIdentifier(name)
+            btn.toolTip = existingCount == 0
+                ? "Add \(name) and log live signal"
+                : "Log another spot inside \(name) (\(existingCount) saved)"
             presetChipsRow.addArrangedSubview(btn)
         }
 
@@ -313,6 +316,7 @@ final class HeatMapWindowController: NSWindowController {
                 : "Walking around? Select a room and click Sample Now to update its 14-day baseline"
         }
 
+        addSubSpotButton.isEnabled = hasSelection
         sampleNowButton.isEnabled = hasSelection
         removeSpotButton.isEnabled = hasSelection
         if case .running = controller.speedTestState {
@@ -577,6 +581,12 @@ final class HeatMapWindowController: NSWindowController {
         textCol.spacing = 2
         textCol.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
+        addSubSpotButton.bezelStyle = .rounded
+        addSubSpotButton.controlSize = .small
+        addSubSpotButton.target = self
+        addSubSpotButton.action = #selector(handleAddSubSpot)
+        addSubSpotButton.toolTip = "Add another spot in this same room (e.g. Couch, Window, Desk)"
+
         sampleNowButton.bezelStyle = .rounded
         sampleNowButton.controlSize = .small
         sampleNowButton.target = self
@@ -593,7 +603,7 @@ final class HeatMapWindowController: NSWindowController {
         removeSpotButton.target = self
         removeSpotButton.action = #selector(handleRemoveSelected)
 
-        let row = NSStackView(views: [textCol, sampleNowButton, speedTestRoomButton, removeSpotButton])
+        let row = NSStackView(views: [textCol, addSubSpotButton, sampleNowButton, speedTestRoomButton, removeSpotButton])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6
@@ -685,8 +695,47 @@ final class HeatMapWindowController: NSWindowController {
     @objc private func handleQuickPresetTap(_ sender: NSButton) {
         guard let ssid = controller.selectedHeatMapSSID,
               let name = sender.identifier?.rawValue else { return }
-        controller.addQuickRoomAndSample(ssid: ssid, name: name)
+        controller.addAnotherSpotInRoom(ssid: ssid, baseName: name)
         refreshUI()
+    }
+
+    @objc private func handleAddSubSpot() {
+        guard let ssid = controller.selectedHeatMapSSID,
+              let profile = controller.heatMapStore.profiles[ssid],
+              let activeID = profile.activeSpotID,
+              let spot = profile.spots.first(where: { $0.id == activeID }) else {
+            return
+        }
+
+        let baseRoom = spot.name.components(separatedBy: " · ").first ?? spot.name
+        let alert = NSAlert()
+        alert.messageText = "Add Spot in \(baseRoom)"
+        alert.informativeText = "Enter a corner or sub-spot name (e.g. Desk, Couch, Window), or leave blank to auto-number."
+        alert.addButton(withTitle: "Add & Sample")
+        alert.addButton(withTitle: "Cancel")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        input.placeholderString = "\(baseRoom) · Couch"
+        alert.accessoryView = input
+
+        if let hostWindow = window {
+            alert.beginSheetModal(for: hostWindow) { [weak self] response in
+                guard response == .alertFirstButtonReturn else { return }
+                let detail = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if detail.isEmpty {
+                        self.controller.addAnotherSpotInRoom(ssid: ssid, baseName: baseRoom)
+                    } else {
+                        let fullName = detail.localizedCaseInsensitiveContains(baseRoom)
+                            ? detail
+                            : "\(baseRoom) · \(detail)"
+                        self.controller.addQuickRoomAndSample(ssid: ssid, name: fullName)
+                    }
+                    self.refreshUI()
+                }
+            }
+        }
     }
 
     @objc private func handleCustomAddTapped() {
@@ -814,7 +863,7 @@ private final class RoomTilesGridView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func update(profile: SSIDHeatMapProfile, store: WiFiHeatMapStore, containerWidth: CGFloat) {
+    func update(profile: SSIDHeatMapProfile, store: WiFiHeatMapStore, liveBSSID: String?, containerWidth: CGFloat) {
         self.profile = profile
         self.store = store
 
@@ -870,7 +919,7 @@ private final class RoomTilesGridView: NSView {
             let tile = RoomTileView(frame: NSRect(x: x, y: y, width: tileW, height: tileH))
             let base = store.baseline(for: spot)
             let isSelected = (profile.activeSpotID == spot.id)
-            tile.configure(spot: spot, baseline: base, isSelected: isSelected)
+            tile.configure(spot: spot, baseline: base, liveBSSID: liveBSSID, isSelected: isSelected)
             tile.onSelect = { [weak self] spotID in
                 self?.onSelectSpot?(spotID)
             }
@@ -889,13 +938,15 @@ private final class RoomTileView: NSView {
 
     private var spot: RoomSpot?
     private var baseline: RoomBaseline?
+    private var liveBSSID: String?
     private var isSelected: Bool = false
 
     override var isFlipped: Bool { true }
 
-    func configure(spot: RoomSpot, baseline: RoomBaseline, isSelected: Bool) {
+    func configure(spot: RoomSpot, baseline: RoomBaseline, liveBSSID: String?, isSelected: Bool) {
         self.spot = spot
         self.baseline = baseline
+        self.liveBSSID = liveBSSID
         self.isSelected = isSelected
         needsDisplay = true
     }
@@ -998,8 +1049,10 @@ private final class RoomTileView: NSView {
         } else {
             let count = baseline.sampleCount
             let maturity = baseline.isMature ? "14d baseline ready" : "\(count)/6 toward alerts"
-            footerText = "\(count) sample\(count == 1 ? "" : "s") · \(maturity)"
-            footerColor = NSColor.tertiaryLabelColor
+            let apMatched = liveBSSID.map { spot.knownBSSIDs.contains($0) } ?? false
+            let apSuffix = apMatched ? " · AP matched" : ""
+            footerText = "\(count) sample\(count == 1 ? "" : "s") · \(maturity)\(apSuffix)"
+            footerColor = apMatched ? VectorIcons.statusColor(for: .stable) : NSColor.tertiaryLabelColor
         }
         let footerAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10, weight: isAnomalous ? .semibold : .regular),

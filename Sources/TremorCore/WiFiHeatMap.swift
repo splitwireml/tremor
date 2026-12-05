@@ -67,8 +67,21 @@ public struct RoomSpot: Sendable, Codable, Equatable, Identifiable {
     public var y: Double
     public var latitude: Double?
     public var longitude: Double?
+    public var knownBSSIDs: [String]
     public var samples: [RoomMeasurement]
     public var lastAnomalyAlertAt: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case x
+        case y
+        case latitude
+        case longitude
+        case knownBSSIDs
+        case samples
+        case lastAnomalyAlertAt
+    }
 
     public var latestMeasurement: RoomMeasurement? {
         samples.last
@@ -81,6 +94,7 @@ public struct RoomSpot: Sendable, Codable, Equatable, Identifiable {
         y: Double,
         latitude: Double? = nil,
         longitude: Double? = nil,
+        knownBSSIDs: [String] = [],
         samples: [RoomMeasurement] = [],
         lastAnomalyAlertAt: Date? = nil
     ) {
@@ -90,8 +104,22 @@ public struct RoomSpot: Sendable, Codable, Equatable, Identifiable {
         self.y = max(0.0, min(1.0, y))
         self.latitude = latitude
         self.longitude = longitude
+        self.knownBSSIDs = knownBSSIDs
         self.samples = samples
         self.lastAnomalyAlertAt = lastAnomalyAlertAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        x = max(0.0, min(1.0, try container.decode(Double.self, forKey: .x)))
+        y = max(0.0, min(1.0, try container.decode(Double.self, forKey: .y)))
+        latitude = try container.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try container.decodeIfPresent(Double.self, forKey: .longitude)
+        knownBSSIDs = try container.decodeIfPresent([String].self, forKey: .knownBSSIDs) ?? []
+        samples = try container.decodeIfPresent([RoomMeasurement].self, forKey: .samples) ?? []
+        lastAnomalyAlertAt = try container.decodeIfPresent(Date.self, forKey: .lastAnomalyAlertAt)
     }
 }
 
@@ -319,6 +347,29 @@ public struct WiFiHeatMapStore: Sendable, Codable, Equatable {
         }
     }
 
+    public static func normalizeBSSID(_ bssid: String?) -> String? {
+        guard let bssid else { return nil }
+        let normalized = bssid.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return normalized.isEmpty ? nil : normalized
+    }
+
+    public static func nextSpotName(baseName: String, existingNames: [String]) -> String {
+        let trimmed = baseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmed.isEmpty ? "Room" : trimmed
+        let existingLower = Set(existingNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        if !existingLower.contains(base.lowercased()) {
+            return base
+        }
+        var n = 2
+        while true {
+            let candidate = "\(base) · Spot \(n)"
+            if !existingLower.contains(candidate.lowercased()) {
+                return candidate
+            }
+            n += 1
+        }
+    }
+
     @discardableResult
     public mutating func addSpot(
         ssid: String,
@@ -327,19 +378,22 @@ public struct WiFiHeatMapStore: Sendable, Codable, Equatable {
         y: Double,
         latitude: Double? = nil,
         longitude: Double? = nil,
+        bssid: String? = nil,
         at now: Date = Date()
     ) -> RoomSpot {
         registerSeenSSID(ssid, at: now)
         var profile = profiles[ssid]!
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = cleanName.isEmpty ? "Room \(profile.spots.count + 1)" : cleanName
+        let normalizedBSSID = Self.normalizeBSSID(bssid)
 
         let spot = RoomSpot(
             name: finalName,
             x: x,
             y: y,
             latitude: latitude,
-            longitude: longitude
+            longitude: longitude,
+            knownBSSIDs: normalizedBSSID.map { [$0] } ?? []
         )
         profile.spots.append(spot)
         profile.activeSpotID = spot.id
@@ -429,6 +483,7 @@ public struct WiFiHeatMapStore: Sendable, Codable, Equatable {
         measurement: RoomMeasurement,
         latitude: Double? = nil,
         longitude: Double? = nil,
+        bssid: String? = nil,
         now: Date = Date()
     ) -> RoomAnomalyAlert? {
         guard var profile = profiles[ssid],
@@ -492,12 +547,41 @@ public struct WiFiHeatMapStore: Sendable, Codable, Equatable {
             spot.latitude = latitude
             spot.longitude = longitude
         }
+        if let normalizedBSSID = Self.normalizeBSSID(bssid),
+           !spot.knownBSSIDs.contains(normalizedBSSID) {
+            spot.knownBSSIDs.append(normalizedBSSID)
+            if spot.knownBSSIDs.count > 6 {
+                spot.knownBSSIDs.removeFirst(spot.knownBSSIDs.count - 6)
+            }
+        }
 
         profile.spots[idx] = spot
         profile.lastSeenAt = now
         profiles[ssid] = profile
 
         return alert
+    }
+
+    /// Switches `activeSpotID` when a mesh pod BSSID uniquely identifies one saved room.
+    @discardableResult
+    public mutating func autoMatchActiveSpot(ssid: String, bssid: String?) -> RoomSpot? {
+        guard var profile = profiles[ssid],
+              profile.isOptedIn,
+              let normalizedBSSID = Self.normalizeBSSID(bssid) else {
+            return nil
+        }
+
+        let matches = profile.spots.filter { $0.knownBSSIDs.contains(normalizedBSSID) }
+        guard matches.count == 1, let match = matches.first else {
+            return nil
+        }
+        guard profile.activeSpotID != match.id else {
+            return nil
+        }
+
+        profile.activeSpotID = match.id
+        profiles[ssid] = profile
+        return match
     }
 
     /// Records a single probe state tick into the active UTC hour bucket for an opted-in SSID.

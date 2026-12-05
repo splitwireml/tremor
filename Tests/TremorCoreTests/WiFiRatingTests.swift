@@ -315,4 +315,81 @@ struct WiFiRatingTests {
         #expect(decoded.hasCompletedOnboarding == false)
         #expect(decoded.autoUpdateEnabled == true)
     }
+
+    @Test("Mesh pod BSSID auto-matches unique room and skips ambiguous shared APs")
+    func meshBSSIDAutoMatchesUniqueRoomAndSkipsAmbiguousSharedAP() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var store = WiFiHeatMapStore()
+        store.setOptIn(ssid: "GalaxicoDeco", enabled: true, at: now)
+
+        let living = store.addSpot(
+            ssid: "GalaxicoDeco",
+            name: "Living Room",
+            x: 0.25,
+            y: 0.30,
+            bssid: "AA:BB:CC:11:22:01",
+            at: now
+        )
+        let bedroom = store.addSpot(
+            ssid: "GalaxicoDeco",
+            name: "Bedroom",
+            x: 0.75,
+            y: 0.70,
+            bssid: "AA:BB:CC:11:22:02",
+            at: now
+        )
+        #expect(store.profiles["GalaxicoDeco"]?.activeSpotID == bedroom.id)
+
+        // Switching to node 01 (unique to Living Room) auto-selects Living Room
+        let matched = store.autoMatchActiveSpot(ssid: "GalaxicoDeco", bssid: "aa:bb:cc:11:22:01")
+        #expect(matched?.id == living.id)
+        #expect(store.profiles["GalaxicoDeco"]?.activeSpotID == living.id)
+
+        // Adding another room sharing node 01 makes node 01 ambiguous -> autoMatch returns nil without changing activeSpotID
+        let hallway = store.addSpot(
+            ssid: "GalaxicoDeco",
+            name: "Hallway",
+            x: 0.50,
+            y: 0.50,
+            bssid: "AA:BB:CC:11:22:01",
+            at: now
+        )
+        store.setActiveSpot(ssid: "GalaxicoDeco", spotID: bedroom.id)
+        let ambiguous = store.autoMatchActiveSpot(ssid: "GalaxicoDeco", bssid: "aa:bb:cc:11:22:01")
+        #expect(ambiguous == nil)
+        #expect(store.profiles["GalaxicoDeco"]?.activeSpotID == bedroom.id)
+        #expect(hallway.knownBSSIDs == ["aa:bb:cc:11:22:01"])
+    }
+
+    @Test("nextSpotName generates clean multi-spot suffixes for the same room")
+    func nextSpotNameGeneratesMultiSpotNames() {
+        #expect(WiFiHeatMapStore.nextSpotName(baseName: "Living Room", existingNames: []) == "Living Room")
+        #expect(
+            WiFiHeatMapStore.nextSpotName(baseName: "Living Room", existingNames: ["living room", "Office"])
+                == "Living Room · Spot 2"
+        )
+        #expect(
+            WiFiHeatMapStore.nextSpotName(
+                baseName: "Living Room",
+                existingNames: ["Living Room", "Living Room · Spot 2"]
+            ) == "Living Room · Spot 3"
+        )
+    }
+
+    @Test("Legacy persisted RoomSpot JSON without knownBSSIDs decodes cleanly")
+    func legacyRoomSpotDecodesWithoutKnownBSSIDs() throws {
+        let legacyJSON = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "name": "Office",
+          "x": 0.4,
+          "y": 0.5,
+          "samples": []
+        }
+        """
+        let spot = try JSONDecoder().decode(RoomSpot.self, from: Data(legacyJSON.utf8))
+        #expect(spot.name == "Office")
+        #expect(spot.knownBSSIDs.isEmpty)
+        #expect(spot.samples.isEmpty)
+    }
 }
