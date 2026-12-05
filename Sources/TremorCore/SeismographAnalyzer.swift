@@ -15,7 +15,9 @@ public struct SeismographAnalyzer: Sendable {
     private var validSampleCount: Int = 0
 
     private var currentState: SignalState = .calibrating
-    private var elevatedStreak: Int = 0
+    private var smoothedRisk: Double = 0.0
+    private var tremorStreak: Int = 0
+    private var imminentStreak: Int = 0
     private var healthyStreak: Int = 0
     private var lastWarningDate: Date?
     private var hadActiveIncident: Bool = false
@@ -49,7 +51,9 @@ public struct SeismographAnalyzer: Sendable {
         consecutiveTimeouts = 0
         validSampleCount = 0
         currentState = .calibrating
-        elevatedStreak = 0
+        smoothedRisk = 0.0
+        tremorStreak = 0
+        imminentStreak = 0
         healthyStreak = 0
         lastWarningDate = nil
         hadActiveIncident = false
@@ -97,9 +101,12 @@ public struct SeismographAnalyzer: Sendable {
         }
 
         let recent10 = history.suffix(10)
+        let recent6 = history.suffix(6)
         let recentValid = recent10.compactMap(\.rttMs)
         let timeoutCount10 = recent10.reduce(0) { $0 + ($1.rttMs == nil ? 1 : 0) }
+        let timeoutCount6 = recent6.reduce(0) { $0 + ($1.rttMs == nil ? 1 : 0) }
         let lossPercent = recent10.isEmpty ? 0.0 : (Double(timeoutCount10) / Double(recent10.count)) * 100.0
+        let recentLossPercent = recent6.isEmpty ? 0.0 : (Double(timeoutCount6) / Double(recent6.count)) * 100.0
 
         let shortValid = recentValid.suffix(3)
         let shortMeanMs: Double? = shortValid.isEmpty ? nil : (shortValid.reduce(0, +) / Double(shortValid.count))
@@ -172,50 +179,90 @@ public struct SeismographAnalyzer: Sendable {
         } else {
             timeoutPts = 0.0
         }
-        let slidingLossPts = min(40.0, lossPercent * 0.85)
+        let slidingLossPts = min(40.0, recentLossPercent * 0.85)
         let lossPts = max(timeoutPts, slidingLossPts) + min(15.0, min(timeoutPts, slidingLossPts) * 0.35)
         rawScore += min(65.0, lossPts)
 
-        var riskScore = Int((rawScore * sensitivity.multiplier).rounded())
+        let instantRisk = Double(max(0, min(100, Int((rawScore * sensitivity.multiplier).rounded()))))
+        let isSampleCalm: Bool
+        if sample.rttMs != nil, consecutiveTimeouts == 0 {
+            let calmCeiling = max((baselineMs ?? 20.0) * 0.65, 25.0)
+            isSampleCalm = (rawDeltaMs ?? 0) <= calmCeiling
+        } else {
+            isSampleCalm = false
+        }
+
+        if isSampleCalm {
+            healthyStreak += 1
+        } else {
+            healthyStreak = 0
+        }
+
+        if !networkPathSatisfied || consecutiveTimeouts >= 3 {
+            smoothedRisk = 100.0
+        } else if validSampleCount <= 1 && consecutiveTimeouts == 0 {
+            smoothedRisk = instantRisk
+        } else {
+            let alphaUp = 0.48
+            let alphaDown = healthyStreak >= 3 ? 0.45 : 0.30
+            let alpha = instantRisk >= smoothedRisk ? alphaUp : alphaDown
+            smoothedRisk = smoothedRisk * (1.0 - alpha) + instantRisk * alpha
+        }
+
+        var riskScore = Int(smoothedRisk.rounded())
         riskScore = max(0, min(100, riskScore))
 
         if !networkPathSatisfied || consecutiveTimeouts >= 3 {
             riskScore = 100
         }
 
-        // State transition with calibration and hysteresis
+        // State transition with multi-tick hysteresis for both escalation and recovery
         let nextState: SignalState
         if !networkPathSatisfied || consecutiveTimeouts >= 3 {
-            elevatedStreak = 0
+            tremorStreak = 0
+            imminentStreak = 0
             healthyStreak = 0
             nextState = .offline
-        } else if validSampleCount < 3 {
-            elevatedStreak = 0
-            healthyStreak = 0
+        } else if validSampleCount < 4 {
+            tremorStreak = 0
+            imminentStreak = 0
             nextState = .calibrating
-        } else if riskScore >= 65 {
-            elevatedStreak += 1
-            healthyStreak = 0
-            if elevatedStreak >= 2 || riskScore >= 76 || consecutiveTimeouts >= 2 {
-                nextState = .dropImminent
-            } else {
-                nextState = (currentState == .dropImminent) ? .dropImminent : .tremor
-            }
-        } else if riskScore >= 35 {
-            elevatedStreak = 0
-            healthyStreak = 0
-            nextState = .tremor
         } else {
-            elevatedStreak = 0
-            healthyStreak += 1
-            if currentState == .dropImminent || currentState == .offline {
-                if riskScore < 28 && healthyStreak >= 2 && consecutiveTimeouts == 0 {
+            if !isSampleCalm && ((riskScore >= 62 && instantRisk >= 58) || consecutiveTimeouts >= 2) {
+                imminentStreak += 1
+            } else {
+                imminentStreak = 0
+            }
+
+            if !isSampleCalm && (riskScore >= 35 || instantRisk >= 42 || consecutiveTimeouts >= 1) {
+                tremorStreak += 1
+            } else {
+                tremorStreak = 0
+            }
+
+            if imminentStreak >= 2 || consecutiveTimeouts >= 2 {
+                nextState = .dropImminent
+            } else if currentState == .dropImminent || currentState == .offline {
+                if healthyStreak >= 5 && riskScore < 28 && consecutiveTimeouts == 0 {
+                    nextState = .stable
+                } else if imminentStreak >= 1 && riskScore >= 62 {
+                    nextState = .dropImminent
+                } else {
+                    nextState = .tremor
+                }
+            } else if currentState == .tremor {
+                if healthyStreak >= 4 && riskScore < 32 && consecutiveTimeouts == 0 {
                     nextState = .stable
                 } else {
                     nextState = .tremor
                 }
             } else {
-                nextState = .stable
+                // Currently .stable: require >=2 consecutive elevated ticks or a packet timeout before escalating.
+                if tremorStreak >= 2 || consecutiveTimeouts >= 1 {
+                    nextState = .tremor
+                } else {
+                    nextState = .stable
+                }
             }
         }
 
@@ -314,7 +361,7 @@ public struct SeismographAnalyzer: Sendable {
 
         if list.isEmpty {
             if nextState == .calibrating {
-                list.append("Calibrating baseline (\(min(validSampleCount, 3))/3)...")
+                list.append("Calibrating baseline (\(min(validSampleCount, 4))/4)...")
             } else if let delta = rawDeltaMs {
                 let sign = delta >= 0 ? "+" : ""
                 list.append("Steady signal (Δ \(sign)\(Int(delta.rounded())) ms)")

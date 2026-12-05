@@ -22,13 +22,60 @@ struct SeismographAnalyzerTests {
         let r1 = analyzer.ingest(makeSample(offset: 0, rttMs: 22))
         let r2 = analyzer.ingest(makeSample(offset: 1, rttMs: 24))
         let r3 = analyzer.ingest(makeSample(offset: 2, rttMs: 23))
+        let r4 = analyzer.ingest(makeSample(offset: 3, rttMs: 22))
 
         #expect(r1.prediction.state == .calibrating)
         #expect(r2.prediction.state == .calibrating)
-        #expect(r3.prediction.state == .stable)
+        #expect(r3.prediction.state == .calibrating)
+        #expect(r4.prediction.state == .stable)
         #expect(r1.alert == nil)
         #expect(r2.alert == nil)
         #expect(r3.alert == nil)
+        #expect(r4.alert == nil)
+    }
+
+    @Test("Single isolated spike does not trigger Tremor or Drop Imminent")
+    func singleIsolatedSpikeDoesNotTriggerTremorOrDropImminent() {
+        var analyzer = SeismographAnalyzer()
+        for idx in 0..<6 {
+            _ = analyzer.ingest(makeSample(offset: idx, rttMs: 22.0))
+        }
+
+        let blip = analyzer.ingest(makeSample(offset: 6, rttMs: 480.0))
+        let nextCalm = analyzer.ingest(makeSample(offset: 7, rttMs: 22.0))
+
+        #expect(blip.prediction.state == .stable)
+        #expect(blip.alert == nil)
+        #expect(nextCalm.prediction.state == .stable)
+        #expect(nextCalm.alert == nil)
+    }
+
+    @Test("Recovery requires multiple consecutive calm ticks before returning to Stable")
+    func recoveryRequiresMultipleConsecutiveCalmTicksBeforeStable() {
+        var analyzer = SeismographAnalyzer()
+        for idx in 0..<5 {
+            _ = analyzer.ingest(makeSample(offset: idx, rttMs: 22.0))
+        }
+
+        // Sustained drop-imminent escalation
+        for (offset, rtt) in [140.0, 185.0, 215.0, 235.0].enumerated() {
+            _ = analyzer.ingest(makeSample(offset: 5 + offset, rttMs: rtt))
+        }
+
+        // First 3 calm ticks must NOT immediately flip back to .stable
+        let c1 = analyzer.ingest(makeSample(offset: 9, rttMs: 22.0))
+        let c2 = analyzer.ingest(makeSample(offset: 10, rttMs: 23.0))
+        let c3 = analyzer.ingest(makeSample(offset: 11, rttMs: 22.0))
+        #expect(c1.prediction.state != .stable)
+        #expect(c2.prediction.state != .stable)
+        #expect(c3.prediction.state != .stable)
+
+        // Sustained calm ticks should eventually restore .stable
+        var settledState = c3.prediction.state
+        for extra in 12..<18 {
+            settledState = analyzer.ingest(makeSample(offset: extra, rttMs: 22.0)).prediction.state
+        }
+        #expect(settledState == .stable)
     }
 
     @Test("Steady low-variance connection stays stable with low risk")
@@ -47,7 +94,7 @@ struct SeismographAnalyzerTests {
         #expect(last.prediction.lossPercent == 0)
     }
 
-    @Test("Sudden large latency spike above past baseline triggers drop imminent alert")
+    @Test("Sustained large latency spike above past baseline triggers drop imminent alert")
     func suddenLatencySpikeTriggersDropImminent() {
         var analyzer = SeismographAnalyzer()
         for idx in 0..<6 {
@@ -56,14 +103,15 @@ struct SeismographAnalyzerTests {
 
         let spike1 = analyzer.ingest(makeSample(offset: 6, rttMs: 170.0))
         let spike2 = analyzer.ingest(makeSample(offset: 7, rttMs: 195.0))
+        let spike3 = analyzer.ingest(makeSample(offset: 8, rttMs: 215.0))
+        let spike4 = analyzer.ingest(makeSample(offset: 9, rttMs: 230.0))
 
-        let hitDropImminent = spike1.prediction.state == .dropImminent || spike2.prediction.state == .dropImminent
-        #expect(hitDropImminent)
-
-        let alertTriggered = (spike1.alert != nil) || (spike2.alert != nil)
-        #expect(alertTriggered)
-        #expect((spike2.prediction.deltaMs ?? 0) > 100)
-        #expect(spike2.prediction.reasons.contains { $0.contains("above baseline") })
+        #expect(spike1.prediction.state != .dropImminent)
+        let outcomes = [spike1, spike2, spike3, spike4]
+        #expect(outcomes.contains { $0.prediction.state == .dropImminent })
+        #expect(outcomes.contains { $0.alert != nil })
+        #expect((spike4.prediction.deltaMs ?? 0) > 100)
+        #expect(spike4.prediction.reasons.contains { $0.contains("above baseline") })
     }
 
     @Test("TunnelSimulator predicts signal drop before blackout and notifies recovery")
@@ -130,22 +178,30 @@ struct SeismographAnalyzerTests {
             _ = analyzer.ingest(makeSample(offset: idx, rttMs: 22.0))
         }
 
-        // First incident at t=5..6
-        let a1 = analyzer.ingest(makeSample(offset: 5, rttMs: 185.0))
-        let a2 = analyzer.ingest(makeSample(offset: 6, rttMs: 210.0))
-        let firstAlertCount = [a1.alert, a2.alert].compactMap { $0 }.count
+        // First incident at t=5..8 (sustained)
+        let incidentA = [
+            analyzer.ingest(makeSample(offset: 5, rttMs: 165.0)),
+            analyzer.ingest(makeSample(offset: 6, rttMs: 195.0)),
+            analyzer.ingest(makeSample(offset: 7, rttMs: 215.0)),
+            analyzer.ingest(makeSample(offset: 8, rttMs: 230.0))
+        ]
+        let firstAlertCount = incidentA.compactMap(\.alert).count
         #expect(firstAlertCount == 1)
 
-        // Quick recovery at t=7..9
-        for idx in 7...9 {
+        // Brief calm window at t=9..14
+        for idx in 9...14 {
             _ = analyzer.ingest(makeSample(offset: idx, rttMs: 22.0))
         }
 
-        // Second spike at t=10..11 still within 60s cooldown
-        let b1 = analyzer.ingest(makeSample(offset: 10, rttMs: 195.0))
-        let b2 = analyzer.ingest(makeSample(offset: 11, rttMs: 215.0))
-        let secondDropAlerts = [b1.alert, b2.alert].compactMap { event -> AlertEvent? in
-            if case .dropImminent = event { return event }
+        // Second sustained spike at t=15..18 still within 60s cooldown
+        let incidentB = [
+            analyzer.ingest(makeSample(offset: 15, rttMs: 175.0)),
+            analyzer.ingest(makeSample(offset: 16, rttMs: 205.0)),
+            analyzer.ingest(makeSample(offset: 17, rttMs: 225.0)),
+            analyzer.ingest(makeSample(offset: 18, rttMs: 240.0))
+        ]
+        let secondDropAlerts = incidentB.compactMap { outcome -> AlertEvent? in
+            if case .dropImminent = outcome.alert { return outcome.alert }
             return nil
         }
         #expect(secondDropAlerts.isEmpty)
