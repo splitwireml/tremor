@@ -28,6 +28,15 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let jitterValueLabel = NSTextField(labelWithString: "--")
     private let lossValueLabel = NSTextField(labelWithString: "0%")
 
+    // Data usage & session timer card
+    private let dataUsageCard = NSView()
+    private let dataDotView = NSView()
+    private let dataTimerLabel = NSTextField(labelWithString: "00:00")
+    private let dataTotalLabel = NSTextField(labelWithString: "0 B")
+    private let dataBreakdownLabel = NSTextField(labelWithString: "↓ 0 B · ↑ 0 B")
+    private let dataToggleButton = NSButton(title: "Stop", target: nil, action: nil)
+    private let dataResetButton = NSButton(title: "", target: nil, action: nil)
+
     // Actions
     private let speedButton = NSButton(title: "Speed Test", target: nil, action: nil)
     private let simulateButton = NSButton(title: "Simulate Tunnel", target: nil, action: nil)
@@ -243,6 +252,20 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
         simulateButton.title = controller.isSimulatingTunnel ? "Stop Demo" : "Simulate Tunnel"
 
+        // Data session tracker
+        let usage = controller.dataUsage
+        dataDotView.layer?.backgroundColor = (
+            usage.isRunning ? VectorIcons.statusColor(for: .stable) : NSColor.tertiaryLabelColor
+        ).cgColor
+        dataTimerLabel.stringValue = DataUsageFormatter.formatDuration(usage.elapsedSeconds)
+        dataTimerLabel.textColor = usage.isRunning ? .labelColor : .secondaryLabelColor
+        dataTotalLabel.stringValue = DataUsageFormatter.formatBytes(usage.totalBytes)
+        let rxFormatted = DataUsageFormatter.formatBytes(usage.receivedBytes)
+        let txFormatted = DataUsageFormatter.formatBytes(usage.sentBytes)
+        dataBreakdownLabel.stringValue = "↓ \(rxFormatted) · ↑ \(txFormatted)"
+        dataToggleButton.title = usage.isRunning ? "Stop" : "Start"
+        dataToggleButton.toolTip = usage.isRunning ? "Pause session data timer" : "Start session data timer"
+
         // Preferences controls sync
         syncPreferencesControls()
 
@@ -282,6 +305,7 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         mainStack.addArrangedSubview(riskMeterView)
 
         mainStack.addArrangedSubview(buildTelemetryStrip())
+        mainStack.addArrangedSubview(buildDataUsageCard())
         mainStack.addArrangedSubview(buildActionsRow())
 
         buildSpeedPanel()
@@ -403,6 +427,82 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
             inner.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6)
         ])
         return box
+    }
+
+    private func buildDataUsageCard() -> NSView {
+        dataUsageCard.wantsLayer = true
+        dataUsageCard.layer?.cornerRadius = 8
+        dataUsageCard.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.055).cgColor
+        dataUsageCard.translatesAutoresizingMaskIntoConstraints = false
+        dataUsageCard.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
+
+        dataDotView.wantsLayer = true
+        dataDotView.layer?.cornerRadius = 3.5
+        dataDotView.translatesAutoresizingMaskIntoConstraints = false
+        dataDotView.widthAnchor.constraint(equalToConstant: 7).isActive = true
+        dataDotView.heightAnchor.constraint(equalToConstant: 7).isActive = true
+
+        let caption = NSTextField(labelWithString: "DATA SESSION")
+        caption.font = NSFont.systemFont(ofSize: 9, weight: .semibold)
+        caption.textColor = .tertiaryLabelColor
+
+        dataTimerLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        dataTimerLabel.textColor = .labelColor
+
+        let spacerTop = NSView()
+        spacerTop.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        dataToggleButton.bezelStyle = .rounded
+        dataToggleButton.controlSize = .small
+        dataToggleButton.target = self
+        dataToggleButton.action = #selector(handleDataToggleClick)
+
+        dataResetButton.bezelStyle = .texturedRounded
+        dataResetButton.controlSize = .small
+        dataResetButton.image = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: "Reset data session")
+        dataResetButton.toolTip = "Reset session bytes and timer"
+        dataResetButton.target = self
+        dataResetButton.action = #selector(handleDataResetClick)
+        dataResetButton.translatesAutoresizingMaskIntoConstraints = false
+        dataResetButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let topRow = NSStackView(views: [dataDotView, caption, dataTimerLabel, spacerTop, dataToggleButton, dataResetButton])
+        topRow.orientation = .horizontal
+        topRow.alignment = .centerY
+        topRow.spacing = 6
+
+        dataTotalLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
+        dataTotalLabel.textColor = .labelColor
+
+        dataBreakdownLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        dataBreakdownLabel.textColor = .secondaryLabelColor
+        dataBreakdownLabel.alignment = .right
+
+        let spacerBottom = NSView()
+        spacerBottom.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let bottomRow = NSStackView(views: [dataTotalLabel, spacerBottom, dataBreakdownLabel])
+        bottomRow.orientation = .horizontal
+        bottomRow.alignment = .firstBaseline
+        bottomRow.spacing = 8
+
+        let inner = NSStackView(views: [topRow, bottomRow])
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        inner.spacing = 5
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        dataUsageCard.addSubview(inner)
+
+        NSLayoutConstraint.activate([
+            inner.topAnchor.constraint(equalTo: dataUsageCard.topAnchor, constant: 8),
+            inner.bottomAnchor.constraint(equalTo: dataUsageCard.bottomAnchor, constant: -8),
+            inner.leadingAnchor.constraint(equalTo: dataUsageCard.leadingAnchor, constant: 10),
+            inner.trailingAnchor.constraint(equalTo: dataUsageCard.trailingAnchor, constant: -10),
+            topRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            bottomRow.widthAnchor.constraint(equalTo: inner.widthAnchor)
+        ])
+
+        return dataUsageCard
     }
 
     private func buildActionsRow() -> NSView {
@@ -729,6 +829,14 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func handlePauseClick() {
         controller.togglePause()
+    }
+
+    @objc private func handleDataToggleClick() {
+        controller.toggleDataSession()
+    }
+
+    @objc private func handleDataResetClick() {
+        controller.resetDataSession()
     }
 
     @objc private func handleSpeedTestClick() {

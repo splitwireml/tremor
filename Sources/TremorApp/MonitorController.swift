@@ -27,6 +27,7 @@ final class MonitorController {
     private(set) var pathSatisfied: Bool = true
     private(set) var activeMethod: ProbeMethod = .icmp
     private(set) var speedTestState: SpeedTestState = .idle
+    private(set) var dataUsage: DataUsageSnapshot = DataUsageSnapshot()
     private(set) var residentMemoryMB: Double = 0
 
     private let prober = NetworkProber()
@@ -35,12 +36,14 @@ final class MonitorController {
     private let hudToastController = HUDToastController()
 
     private var analyzer: SeismographAnalyzer
+    private var dataTracker = DataUsageTracker()
     private var pathMonitor: NWPathMonitor?
     private let pathQueue = DispatchQueue(label: "com.tremor.path-monitor", qos: .utility)
 
     private var monitorTask: Task<Void, Never>?
     private var simulationTask: Task<Void, Never>?
     private var speedTestTask: Task<Void, Never>?
+    private var dataTimerTask: Task<Void, Never>?
     private var sequence: UInt16 = 0
     private var memoryTickCounter: Int = 0
 
@@ -57,6 +60,9 @@ final class MonitorController {
 
     func start() {
         notificationManager.requestAuthorizationIfAvailable()
+        dataTracker.start(counters: InterfaceByteReader.readCounters())
+        dataUsage = dataTracker.snapshot()
+        startDataTimerLoop()
         startPathMonitor()
         startProbeLoop()
         onUpdate?()
@@ -69,8 +75,31 @@ final class MonitorController {
         simulationTask = nil
         speedTestTask?.cancel()
         speedTestTask = nil
+        dataTimerTask?.cancel()
+        dataTimerTask = nil
         pathMonitor?.cancel()
         pathMonitor = nil
+    }
+
+    func toggleDataSession() {
+        let counters = InterfaceByteReader.readCounters()
+        if dataTracker.isRunning {
+            dataTracker.stop(counters: counters)
+            dataTimerTask?.cancel()
+            dataTimerTask = nil
+        } else {
+            dataTracker.start(counters: counters)
+            startDataTimerLoop()
+        }
+        dataUsage = dataTracker.snapshot()
+        onUpdate?()
+    }
+
+    func resetDataSession() {
+        let counters = InterfaceByteReader.readCounters()
+        dataTracker.reset(counters: counters)
+        dataUsage = dataTracker.snapshot()
+        onUpdate?()
     }
 
     func togglePause() {
@@ -196,6 +225,22 @@ final class MonitorController {
     }
 
     // MARK: - Private Loops
+
+    private func startDataTimerLoop() {
+        dataTimerTask?.cancel()
+        guard dataTracker.isRunning else { return }
+
+        dataTimerTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, self.dataTracker.isRunning else { break }
+                self.dataTracker.sample(counters: InterfaceByteReader.readCounters())
+                self.dataUsage = self.dataTracker.snapshot()
+                self.onUpdate?()
+            }
+        }
+    }
 
     private func startPathMonitor() {
         let monitor = NWPathMonitor()

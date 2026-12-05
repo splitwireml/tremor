@@ -128,6 +128,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         menu.addItem(.separator())
 
+        let dataTitle = controller.dataUsage.isRunning ? "Stop Data Session" : "Start Data Session"
+        let dataToggleItem = NSMenuItem(title: dataTitle, action: #selector(menuToggleDataSession), keyEquivalent: "")
+        dataToggleItem.target = self
+        menu.addItem(dataToggleItem)
+
+        let dataResetItem = NSMenuItem(title: "Reset Data Session", action: #selector(menuResetDataSession), keyEquivalent: "")
+        dataResetItem.target = self
+        menu.addItem(dataResetItem)
+
+        menu.addItem(.separator())
+
         let settingsItem = NSMenuItem(title: "Settings...", action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -149,6 +160,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func menuRunSpeedCheck() {
         controller.runSpeedTest()
+    }
+
+    @objc private func menuToggleDataSession() {
+        controller.toggleDataSession()
+    }
+
+    @objc private func menuResetDataSession() {
+        controller.resetDataSession()
     }
 
     @objc private func menuOpenSettings() {
