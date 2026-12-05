@@ -15,6 +15,7 @@ final class HeatMapWindowController: NSWindowController {
     private let newSSIDField = NSTextField()
 
     private let liveRadioLabel = NSTextField(labelWithString: "Wi-Fi: --")
+    private let ratingCardView = WiFiRatingCardView()
     private let canvasView = HeatMapCanvasView()
 
     private let roomNameField = NSTextField()
@@ -28,7 +29,7 @@ final class HeatMapWindowController: NSWindowController {
     init(controller: MonitorController) {
         self.controller = controller
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 446),
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 530),
             styleMask: [.titled, .closable, .utilityWindow],
             backing: .buffered,
             defer: false
@@ -104,6 +105,10 @@ final class HeatMapWindowController: NSWindowController {
             detectButton.isHidden = !controller.canRequestLocationForSSID
             detectButton.title = "Unlock SSID"
         }
+
+        // Update Wi-Fi rating card
+        let activeRating = currentProfile.flatMap { controller.wifiRating(for: $0.ssid) }
+        ratingCardView.update(rating: activeRating, ssid: currentProfile?.ssid, isOptedIn: isOptedIn)
 
         // Update canvas
         canvasView.update(
@@ -233,6 +238,10 @@ final class HeatMapWindowController: NSWindowController {
         radioRow.alignment = .centerY
         radioRow.spacing = 8
 
+        // Rating summary card
+        ratingCardView.translatesAutoresizingMaskIntoConstraints = false
+        ratingCardView.heightAnchor.constraint(equalToConstant: 78).isActive = true
+
         // Center floor-plan heat map canvas
         canvasView.translatesAutoresizingMaskIntoConstraints = false
         canvasView.heightAnchor.constraint(equalToConstant: 248).isActive = true
@@ -281,6 +290,7 @@ final class HeatMapWindowController: NSWindowController {
         rootStack.addArrangedSubview(topRow)
         rootStack.addArrangedSubview(addSSIDRow)
         rootStack.addArrangedSubview(radioRow)
+        rootStack.addArrangedSubview(ratingCardView)
         rootStack.addArrangedSubview(canvasView)
         rootStack.addArrangedSubview(controlsRow)
         rootStack.addArrangedSubview(baselineDetailLabel)
@@ -289,6 +299,7 @@ final class HeatMapWindowController: NSWindowController {
             topRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
             addSSIDRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
             radioRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
+            ratingCardView.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
             canvasView.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
             controlsRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
             baselineDetailLabel.widthAnchor.constraint(equalTo: rootStack.widthAnchor)
@@ -556,7 +567,18 @@ private final class HeatMapCanvasView: NSView {
             dotStroke.stroke()
 
             var tagText = spot.name
-            if let m = latest {
+            if base.sampleCount > 0 {
+                let spotGrade = WiFiGrade.from(score: Int(base.medianQuality.rounded())).rawValue
+                if let m = latest {
+                    if let rssi = m.rssiDbm {
+                        tagText += " · \(spotGrade) · \(m.qualityScore)% (\(rssi) dBm)"
+                    } else {
+                        tagText += " · \(spotGrade) · \(m.qualityScore)%"
+                    }
+                } else {
+                    tagText += " · \(spotGrade)"
+                }
+            } else if let m = latest {
                 if let rssi = m.rssiDbm {
                     tagText += " · \(m.qualityScore)% (\(rssi) dBm)"
                 } else {
@@ -621,5 +643,175 @@ private final class HeatMapCanvasView: NSView {
         }
 
         ctx.restoreGState()
+    }
+}
+
+@MainActor
+private final class WiFiRatingCardView: NSView {
+    private var rating: WiFiRating?
+    private var ssid: String?
+    private var isOptedIn: Bool = false
+
+    override var isFlipped: Bool { true }
+
+    func update(rating: WiFiRating?, ssid: String?, isOptedIn: Bool) {
+        self.rating = rating
+        self.ssid = ssid
+        self.isOptedIn = isOptedIn
+        needsDisplay = true
+    }
+
+    private func colorForScore(_ score: Int) -> NSColor {
+        if score >= 80 { return VectorIcons.statusColor(for: .stable) }
+        if score >= 63 { return VectorIcons.statusColor(for: .tremor) }
+        return VectorIcons.statusColor(for: .dropImminent)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        let cardRect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 8, yRadius: 8)
+        NSColor.controlBackgroundColor.withAlphaComponent(0.55).setFill()
+        cardPath.fill()
+        NSColor.separatorColor.withAlphaComponent(0.35).setStroke()
+        cardPath.lineWidth = 1
+        cardPath.stroke()
+
+        guard isOptedIn, let rating else {
+            let title: String
+            if let ssid {
+                title = "Wi-Fi Score is paused for '\(ssid)' — opt in above to build a 14-day home rating"
+            } else {
+                title = "Select or add a Wi-Fi SSID to build an evolving 14-day Wi-Fi Score"
+            }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+            let size = title.size(withAttributes: attrs)
+            title.draw(
+                at: CGPoint(x: max(12, (bounds.width - size.width) / 2), y: (bounds.height - size.height) / 2),
+                withAttributes: attrs
+            )
+            return
+        }
+
+        let accent = colorForScore(rating.overallScore)
+
+        // Left: Grade badge
+        let badgeRect = CGRect(x: 10, y: 10, width: 48, height: 58)
+        let badgePath = NSBezierPath(roundedRect: badgeRect, xRadius: 8, yRadius: 8)
+        accent.withAlphaComponent(0.16).setFill()
+        badgePath.fill()
+        accent.withAlphaComponent(0.45).setStroke()
+        badgePath.lineWidth = 1
+        badgePath.stroke()
+
+        let gradeAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 20, weight: .bold),
+            .foregroundColor: accent
+        ]
+        let gradeText = rating.grade.rawValue
+        let gradeSize = gradeText.size(withAttributes: gradeAttrs)
+        gradeText.draw(
+            at: CGPoint(x: badgeRect.midX - gradeSize.width / 2, y: badgeRect.minY + 8),
+            withAttributes: gradeAttrs
+        )
+
+        let scoreText = "\(rating.overallScore)/100"
+        let scoreAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let scoreSize = scoreText.size(withAttributes: scoreAttrs)
+        scoreText.draw(
+            at: CGPoint(x: badgeRect.midX - scoreSize.width / 2, y: badgeRect.maxY - scoreSize.height - 7),
+            withAttributes: scoreAttrs
+        )
+
+        // Top right row: Confidence & Trend chips
+        let contentX: CGFloat = 68
+        let daysText = rating.trackedDays >= 1.0
+            ? String(format: "%.1fd", rating.trackedDays)
+            : "<1d"
+        let headerText = "Confidence: \(rating.confidence.rawValue) (\(daysText) · \(rating.totalSamples) samples)"
+        let headerAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+            .foregroundColor: NSColor.labelColor
+        ]
+        headerText.draw(at: CGPoint(x: contentX, y: 10), withAttributes: headerAttrs)
+
+        let trendText = rating.trend.badgeText
+        let trendColor: NSColor
+        switch rating.trend {
+        case .improving: trendColor = VectorIcons.statusColor(for: .stable)
+        case .declining: trendColor = VectorIcons.statusColor(for: .dropImminent)
+        case .steady: trendColor = NSColor.secondaryLabelColor
+        case .building: trendColor = VectorIcons.statusColor(for: .tremor)
+        }
+        let trendAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: trendColor
+        ]
+        let trendSize = trendText.size(withAttributes: trendAttrs)
+        let trendRect = CGRect(
+            x: bounds.width - trendSize.width - 20,
+            y: 9,
+            width: trendSize.width + 10,
+            height: trendSize.height + 3
+        )
+        let trendPath = NSBezierPath(roundedRect: trendRect, xRadius: 4, yRadius: 4)
+        trendColor.withAlphaComponent(0.14).setFill()
+        trendPath.fill()
+        trendText.draw(at: CGPoint(x: trendRect.minX + 5, y: trendRect.minY + 1.5), withAttributes: trendAttrs)
+
+        // Middle row: 4 pillar progress bars
+        let pillars: [(String, Int)] = [
+            ("Coverage", rating.coverageScore),
+            ("Stability", rating.stabilityScore),
+            ("Signal", rating.signalScore),
+            ("Speed/RTT", rating.speedLatencyScore)
+        ]
+        let availWidth = bounds.width - contentX - 12
+        let colGap: CGFloat = 8
+        let colWidth = (availWidth - colGap * 3) / 4.0
+        let barLabelAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9.5, weight: .medium),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let barValAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
+            .foregroundColor: NSColor.labelColor
+        ]
+
+        for (index, pillar) in pillars.enumerated() {
+            let x = contentX + CGFloat(index) * (colWidth + colGap)
+            pillar.0.draw(at: CGPoint(x: x, y: 29), withAttributes: barLabelAttrs)
+
+            let valStr = "\(pillar.1)"
+            let valSize = valStr.size(withAttributes: barValAttrs)
+            valStr.draw(at: CGPoint(x: x + colWidth - valSize.width, y: 29), withAttributes: barValAttrs)
+
+            let trackRect = CGRect(x: x, y: 44, width: colWidth, height: 4)
+            NSColor.separatorColor.withAlphaComponent(0.30).setFill()
+            NSBezierPath(roundedRect: trackRect, xRadius: 2, yRadius: 2).fill()
+
+            let fillWidth = max(2, colWidth * CGFloat(pillar.1) / 100.0)
+            let fillRect = CGRect(x: x, y: 44, width: fillWidth, height: 4)
+            colorForScore(pillar.1).setFill()
+            NSBezierPath(roundedRect: fillRect, xRadius: 2, yRadius: 2).fill()
+        }
+
+        // Bottom line: summary
+        let summaryAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .regular),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let summaryRect = CGRect(x: contentX, y: 54, width: availWidth, height: 15)
+        (rating.summary as NSString).draw(
+            in: summaryRect,
+            withAttributes: summaryAttrs
+        )
     }
 }

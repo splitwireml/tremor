@@ -72,10 +72,11 @@ Tremor is designed to stay invisible on metered links and mobile hotspots:
 - Click **Speed Test** to run an on-demand ~8-second benchmark (**4s** multi-stream download + **4s** multi-stream upload) with a live progress bar.
 - Uses `ThroughputWindow` to exclude the initial `0.6s` TCP slow-start / TLS handshake warmup ramp so readouts reflect true steady-state average Mbps. Never runs automatically in the background.
 
-### 6. Opt-In Per-SSID Home Wi-Fi Heat Map & 14-Day Baselines
-Click **Room Map** in the popover footer (or press `⌘M` from the menu) to map Wi-Fi quality across rooms in your home:
-- **Strictly Opt-In Per SSID**: Every detected or saved network starts with **Opt in for this SSID** unchecked (`false`) so mobile hotspots and travel Wi-Fi never pollute your home baselines.
-- **Interactive Floor-Plan Canvas**: Select an opted-in SSID, click anywhere on the room grid to place a target, enter a room name (e.g., *Living Room*, *Office*), and click **Pin & Sample** to record live `CoreWLAN` metrics (`RSSI dBm`, `2.4 / 5 / 6 GHz` band, PHY link rate), RTT, and optional Speed Test throughput. Drag pins anytime to rearrange rooms.
+### 6. Opt-In Per-SSID Home Wi-Fi Heat Map, Evolving Wi-Fi Score & 14-Day Baselines
+Click **Room Map** in the popover footer (or press `⌘M` from the menu) to map Wi-Fi quality across rooms in your home and build an evolving network score over time:
+- **Strictly Opt-In Per SSID**: Every detected or saved network starts with **Opt in for this SSID** unchecked (`false`) so mobile hotspots and travel Wi-Fi never pollute your home baselines or rating.
+- **Interactive Floor-Plan Canvas & Room Grades**: Select an opted-in SSID, click anywhere on the room grid to place a target, enter a room name (e.g., *Living Room*, *Office*), and click **Pin & Sample** to record live `CoreWLAN` metrics (`RSSI dBm`, `2.4 / 5 / 6 GHz` band, PHY link rate), RTT, and optional Speed Test throughput. Drag pins anytime to rearrange rooms, with each pin displaying its evolving letter grade (`A+`–`F`).
+- **Time-Maturing Wi-Fi Score (`0–100`, `A+`–`F`)**: Continuously grades your opted-in SSID across four pillars — **Coverage (30%)**, **Stability (30%)** from passive hourly health buckets recorded as Tremor probes, **Signal (20%)**, and **Speed/RTT (20%)** — while tracking confidence progression (**New** → **Learning** → **Reliable** → **Established**), **Improving / Steady / Declining** 48h trends, and your strongest/weakest room. The active SSID's grade also appears right on the **Room Map** footer button.
 - **14-Day Rolling Baselines & Anomaly Alerts**: Stores up to 14 days of history per room locally in `~/Library/Application Support/Tremor/wifi-heatmap.json`. Once a room reaches 6+ samples, Tremor alerts you (`Unusual drop in <Room>`) if signal or speed regresses sharply compared to that room's 14-day median.
 - **macOS Privacy Behavior**: macOS does not provide indoor room-level GPS and redacts live Wi-Fi SSID names unless Location access is granted. Tremor never requests Location at startup; clicking **Unlock SSID / Save GPS** inside **Room Map** lazily requests optional `When In Use` Location permission to read live SSIDs and attach optional latitude/longitude coordinates to room pins (or you can add any SSID manually with **+ Add SSID**).
 
@@ -109,7 +110,8 @@ Click **Room Map** in the popover footer (or press `⌘M` from the menu) to map 
 │   │   ├── SeismographAnalyzer.swift  # Baseline Δ, slope, jitter, loss predictor
 │   │   ├── SpeedTester.swift          # 8s multi-stream DL/UL + warmup exclusion
 │   │   ├── DataUsageTracker.swift     # getifaddrs byte counter & self-usage tracker
-│   │   ├── WiFiHeatMap.swift          # Per-SSID opt-in store & 14d anomaly engine
+│   │   ├── WiFiHeatMap.swift          # Per-SSID opt-in store, health buckets & 14d anomaly engine
+│   │   ├── WiFiRating.swift           # Evolving 0-100 Wi-Fi Score, letter grades & trend engine
 │   │   ├── UpdateChecker.swift        # GitHub ETag polling + CryptoKit SHA-256 + codesign
 │   │   └── TunnelSimulator.swift      # 20-tick underground transit simulation
 │   └── TremorApp/                     # Native AppKit + CoreGraphics menu bar app

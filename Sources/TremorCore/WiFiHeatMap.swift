@@ -95,6 +95,29 @@ public struct RoomSpot: Sendable, Codable, Equatable, Identifiable {
     }
 }
 
+public struct SSIDHealthBucket: Sendable, Codable, Equatable {
+    public let hourStart: Date
+    public var stableTicks: Int
+    public var tremorTicks: Int
+    public var dropTicks: Int
+
+    public var totalTicks: Int {
+        stableTicks + tremorTicks + dropTicks
+    }
+
+    public init(
+        hourStart: Date,
+        stableTicks: Int = 0,
+        tremorTicks: Int = 0,
+        dropTicks: Int = 0
+    ) {
+        self.hourStart = hourStart
+        self.stableTicks = max(0, stableTicks)
+        self.tremorTicks = max(0, tremorTicks)
+        self.dropTicks = max(0, dropTicks)
+    }
+}
+
 public struct SSIDHeatMapProfile: Sendable, Codable, Equatable, Identifiable {
     public var id: String { ssid }
     public let ssid: String
@@ -103,6 +126,17 @@ public struct SSIDHeatMapProfile: Sendable, Codable, Equatable, Identifiable {
     public var lastSeenAt: Date
     public var spots: [RoomSpot]
     public var activeSpotID: UUID?
+    public var healthBuckets: [SSIDHealthBucket]
+
+    enum CodingKeys: String, CodingKey {
+        case ssid
+        case isOptedIn
+        case firstSeenAt
+        case lastSeenAt
+        case spots
+        case activeSpotID
+        case healthBuckets
+    }
 
     public init(
         ssid: String,
@@ -110,7 +144,8 @@ public struct SSIDHeatMapProfile: Sendable, Codable, Equatable, Identifiable {
         firstSeenAt: Date = Date(),
         lastSeenAt: Date = Date(),
         spots: [RoomSpot] = [],
-        activeSpotID: UUID? = nil
+        activeSpotID: UUID? = nil,
+        healthBuckets: [SSIDHealthBucket] = []
     ) {
         self.ssid = ssid
         self.isOptedIn = isOptedIn
@@ -118,6 +153,18 @@ public struct SSIDHeatMapProfile: Sendable, Codable, Equatable, Identifiable {
         self.lastSeenAt = lastSeenAt
         self.spots = spots
         self.activeSpotID = activeSpotID
+        self.healthBuckets = healthBuckets
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ssid = try container.decode(String.self, forKey: .ssid)
+        isOptedIn = try container.decode(Bool.self, forKey: .isOptedIn)
+        firstSeenAt = try container.decode(Date.self, forKey: .firstSeenAt)
+        lastSeenAt = try container.decode(Date.self, forKey: .lastSeenAt)
+        spots = try container.decodeIfPresent([RoomSpot].self, forKey: .spots) ?? []
+        activeSpotID = try container.decodeIfPresent(UUID.self, forKey: .activeSpotID)
+        healthBuckets = try container.decodeIfPresent([SSIDHealthBucket].self, forKey: .healthBuckets) ?? []
     }
 }
 
@@ -451,6 +498,64 @@ public struct WiFiHeatMapStore: Sendable, Codable, Equatable {
         profiles[ssid] = profile
 
         return alert
+    }
+
+    /// Records a single probe state tick into the active UTC hour bucket for an opted-in SSID.
+    /// Returns `true` if the tick was recorded.
+    @discardableResult
+    public mutating func recordNetworkHealthTick(
+        ssid: String,
+        state: SignalState,
+        at now: Date = Date()
+    ) -> Bool {
+        guard var profile = profiles[ssid], profile.isOptedIn else {
+            return false
+        }
+        guard state != .calibrating else {
+            return false
+        }
+
+        let hourEpoch = floor(now.timeIntervalSince1970 / 3600.0) * 3600.0
+        let hourStart = Date(timeIntervalSince1970: hourEpoch)
+        let cutoff = now.addingTimeInterval(-Self.historyWindowDays * 86400.0)
+
+        profile.healthBuckets.removeAll { $0.hourStart < cutoff }
+
+        if let idx = profile.healthBuckets.firstIndex(where: { abs($0.hourStart.timeIntervalSince(hourStart)) < 1.0 }) {
+            switch state {
+            case .stable:
+                profile.healthBuckets[idx].stableTicks += 1
+            case .tremor:
+                profile.healthBuckets[idx].tremorTicks += 1
+            case .dropImminent, .offline:
+                profile.healthBuckets[idx].dropTicks += 1
+            case .calibrating:
+                break
+            }
+        } else {
+            var bucket = SSIDHealthBucket(hourStart: hourStart)
+            switch state {
+            case .stable:
+                bucket.stableTicks = 1
+            case .tremor:
+                bucket.tremorTicks = 1
+            case .dropImminent, .offline:
+                bucket.dropTicks = 1
+            case .calibrating:
+                break
+            }
+            profile.healthBuckets.append(bucket)
+            profile.healthBuckets.sort { $0.hourStart < $1.hourStart }
+        }
+
+        if profile.healthBuckets.count > 336 {
+            profile.healthBuckets.removeFirst(profile.healthBuckets.count - 336)
+        }
+        if now > profile.lastSeenAt {
+            profile.lastSeenAt = now
+        }
+        profiles[ssid] = profile
+        return true
     }
 
     private static func median(_ values: [Double]) -> Double? {

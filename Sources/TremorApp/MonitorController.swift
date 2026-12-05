@@ -68,6 +68,8 @@ final class MonitorController {
     private var suspendedForSleep: Bool = false
     private var sequence: UInt16 = 0
     private var memoryTickCounter: Int = 0
+    private var healthBucketTickCounter: Int = 0
+    private var heatMapDirtyFromTicks: Bool = false
 
     init() {
         let loadedSettings = Self.loadSettings()
@@ -133,6 +135,10 @@ final class MonitorController {
         wifiPollTask?.cancel()
         wifiPollTask = nil
         updateLoopTask?.cancel()
+        if heatMapDirtyFromTicks {
+            Self.saveHeatMapStore(heatMapStore)
+            heatMapDirtyFromTicks = false
+        }
         updateLoopTask = nil
         pathMonitor?.cancel()
         pathMonitor = nil
@@ -363,6 +369,10 @@ final class MonitorController {
                 self.dataTimerTask = nil
                 self.wifiPollTask?.cancel()
                 self.wifiPollTask = nil
+                if self.heatMapDirtyFromTicks {
+                    Self.saveHeatMapStore(self.heatMapStore)
+                    self.heatMapDirtyFromTicks = false
+                }
             }
         }
 
@@ -389,6 +399,18 @@ final class MonitorController {
     }
 
     // MARK: - Opt-In Wi-Fi Room Heat Map
+
+    var currentSSIDRating: WiFiRating? {
+        guard let ssid = currentWiFi?.ssid, !ssid.isEmpty else { return nil }
+        return wifiRating(for: ssid)
+    }
+
+    func wifiRating(for ssid: String) -> WiFiRating? {
+        guard let profile = heatMapStore.profiles[ssid], profile.isOptedIn else {
+            return nil
+        }
+        return WiFiRatingEngine.evaluate(profile: profile, store: heatMapStore)
+    }
 
     var canRequestLocationForSSID: Bool {
         wifiMonitor.canRequestLocation
@@ -709,6 +731,17 @@ final class MonitorController {
         if sample.method != .simulated {
             dataTracker.recordAppProbe(bytesSent: sample.bytesSent, bytesReceived: sample.bytesReceived)
             dataUsage = dataTracker.snapshot()
+
+            if let ssid = currentWiFi?.ssid, !ssid.isEmpty,
+               heatMapStore.recordNetworkHealthTick(ssid: ssid, state: outcome.prediction.state) {
+                heatMapDirtyFromTicks = true
+                healthBucketTickCounter += 1
+                if healthBucketTickCounter >= 60 {
+                    healthBucketTickCounter = 0
+                    Self.saveHeatMapStore(heatMapStore)
+                    heatMapDirtyFromTicks = false
+                }
+            }
         }
 
         memoryTickCounter += 1

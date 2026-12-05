@@ -290,6 +290,14 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
             ? String(format: "%.0f MB", controller.residentMemoryMB)
             : "-- MB"
         footerMetaLabel.stringValue = "\(controller.activeInterfaceLabel) · \(controller.activeMethod.displayName) · \(memString)"
+
+        if let rating = controller.currentSSIDRating {
+            heatMapButton.title = "Room Map · \(rating.grade.rawValue)"
+            heatMapButton.toolTip = "\(rating.ssid): \(rating.overallScore)/100 (\(rating.grade.rawValue)) · \(rating.confidence.rawValue)\n\(rating.summary)"
+        } else {
+            heatMapButton.title = "Room Map"
+            heatMapButton.toolTip = "Open Opt-In Wi-Fi Room Heat Map & Wi-Fi Score"
+        }
     }
 
     // MARK: - UI Construction
