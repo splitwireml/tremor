@@ -6,7 +6,7 @@ import TremorCore
 
 enum SpeedTestState: Equatable {
     case idle
-    case running
+    case running(SpeedTestProgress)
     case completed(SpeedTestResult)
     case failed(String)
 }
@@ -104,13 +104,19 @@ final class MonitorController {
             return
         }
 
-        speedTestState = .running
+        speedTestState = .running(SpeedTestProgress(phase: .downloading, liveMbps: 0, progress: 0))
         onUpdate?()
 
         speedTestTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await self.speedTester.runDownloadTest()
+                let result = try await self.speedTester.runFullTest { [weak self] progress in
+                    Task { @MainActor in
+                        guard let self, case .running = self.speedTestState else { return }
+                        self.speedTestState = .running(progress)
+                        self.onUpdate?()
+                    }
+                }
                 guard !Task.isCancelled else { return }
                 self.speedTestState = .completed(result)
             } catch is CancellationError {

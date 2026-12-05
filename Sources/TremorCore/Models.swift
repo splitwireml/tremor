@@ -234,20 +234,50 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
     }
 }
 
+public enum SpeedTestPhase: String, Sendable, Equatable {
+    case downloading
+    case uploading
+}
+
+public struct SpeedTestProgress: Sendable, Equatable {
+    public let phase: SpeedTestPhase
+    public let liveMbps: Double
+    public let progress: Double
+    public let downloadMbpsSoFar: Double?
+
+    public init(
+        phase: SpeedTestPhase,
+        liveMbps: Double,
+        progress: Double,
+        downloadMbpsSoFar: Double? = nil
+    ) {
+        self.phase = phase
+        self.liveMbps = liveMbps
+        self.progress = progress
+        self.downloadMbpsSoFar = downloadMbpsSoFar
+    }
+}
+
 public struct SpeedTestResult: Sendable, Equatable {
     public let downloadMbps: Double
-    public let bytesTransferred: Int
+    public let uploadMbps: Double
+    public let downloadBytes: Int
+    public let uploadBytes: Int
     public let durationSeconds: Double
     public let timestamp: Date
 
     public init(
         downloadMbps: Double,
-        bytesTransferred: Int,
+        uploadMbps: Double,
+        downloadBytes: Int,
+        uploadBytes: Int,
         durationSeconds: Double,
         timestamp: Date = Date()
     ) {
         self.downloadMbps = downloadMbps
-        self.bytesTransferred = bytesTransferred
+        self.uploadMbps = uploadMbps
+        self.downloadBytes = downloadBytes
+        self.uploadBytes = uploadBytes
         self.durationSeconds = durationSeconds
         self.timestamp = timestamp
     }

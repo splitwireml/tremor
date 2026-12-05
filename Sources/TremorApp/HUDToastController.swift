@@ -34,18 +34,18 @@ final class HUDToastController {
             NSSound(named: soundName)?.play()
         }
 
-        let width: CGFloat = 324
-        let height: CGFloat = 62
-        let panel = ensurePanel(width: width, height: height)
-        rebuildContent(panel: panel, title: title, subtitle: subtitle, state: state)
+        let width: CGFloat = 356
+        let minHeight: CGFloat = 64
+        let panel = ensurePanel(width: width, height: minHeight)
+        let finalHeight = rebuildContent(panel: panel, title: title, subtitle: subtitle, state: state, width: width, minHeight: minHeight)
 
         if let screen = NSScreen.main ?? NSScreen.screens.first {
             let visible = screen.visibleFrame
             let targetOrigin = CGPoint(
                 x: visible.maxX - width - 14,
-                y: visible.maxY - height - 10
+                y: visible.maxY - finalHeight - 10
             )
-            panel.setFrame(NSRect(origin: targetOrigin, size: CGSize(width: width, height: height)), display: true)
+            panel.setFrame(NSRect(origin: targetOrigin, size: CGSize(width: width, height: finalHeight)), display: true)
         }
 
         panel.alphaValue = 0
@@ -99,9 +99,18 @@ final class HUDToastController {
         return newPanel
     }
 
-    private func rebuildContent(panel: NSPanel, title: String, subtitle: String, state: SignalState) {
-        let size = panel.frame.size
-        let effectView = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+    @discardableResult
+    private func rebuildContent(
+        panel: NSPanel,
+        title: String,
+        subtitle: String,
+        state: SignalState,
+        width: CGFloat,
+        minHeight: CGFloat
+    ) -> CGFloat {
+        let textMaxWidth = width - (12 + 34 + 10 + 8 + 16 + 10) // 266pt
+
+        let effectView = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: minHeight))
         effectView.material = .hudWindow
         effectView.state = .active
         effectView.blendingMode = .behindWindow
@@ -127,17 +136,25 @@ final class HUDToastController {
         titleLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.preferredMaxLayoutWidth = textMaxWidth
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let subtitleLabel = NSTextField(labelWithString: subtitle)
+        let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
         subtitleLabel.font = NSFont.systemFont(ofSize: 11, weight: .regular)
         subtitleLabel.textColor = .secondaryLabelColor
-        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.maximumNumberOfLines = 2
+        subtitleLabel.lineBreakMode = .byWordWrapping
+        subtitleLabel.cell?.wraps = true
+        subtitleLabel.cell?.truncatesLastVisibleLine = true
+        subtitleLabel.preferredMaxLayoutWidth = textMaxWidth
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let textStack = NSStackView(views: [titleLabel, subtitleLabel])
         textStack.orientation = .vertical
         textStack.alignment = .leading
         textStack.spacing = 2
         textStack.translatesAutoresizingMaskIntoConstraints = false
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         // Close button
         let closeButton = NSButton(title: "", target: self, action: #selector(handleDismissClick))
@@ -146,6 +163,7 @@ final class HUDToastController {
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Dismiss")
         closeButton.contentTintColor = .tertiaryLabelColor
         closeButton.translatesAutoresizingMaskIntoConstraints = false
+        closeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         effectView.addSubview(badge)
         effectView.addSubview(textStack)
@@ -170,7 +188,11 @@ final class HUDToastController {
             closeButton.heightAnchor.constraint(equalToConstant: 16)
         ])
 
+        let textHeight = titleLabel.intrinsicContentSize.height + 2 + subtitleLabel.intrinsicContentSize.height
+        let finalHeight = max(minHeight, ceil(textHeight + 22))
+        effectView.frame = NSRect(x: 0, y: 0, width: width, height: finalHeight)
         panel.contentView = effectView
+        return finalHeight
     }
 
     @objc private func handleDismissClick() {

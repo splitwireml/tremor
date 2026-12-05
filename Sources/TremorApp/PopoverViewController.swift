@@ -29,8 +29,19 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let lossValueLabel = NSTextField(labelWithString: "0%")
 
     // Actions
-    private let speedButton = NSButton(title: "Speed Check", target: nil, action: nil)
+    private let speedButton = NSButton(title: "Speed Test", target: nil, action: nil)
     private let simulateButton = NSButton(title: "Simulate Tunnel", target: nil, action: nil)
+
+    // Speed test results & progress panel
+    private let speedPanel = NSView()
+    private let speedStatusLabel = NSTextField(labelWithString: "")
+    private let speedDetailLabel = NSTextField(labelWithString: "")
+    private let speedProgressTrack = NSView()
+    private let speedProgressFill = NSView()
+    private var speedProgressWidthConstraint: NSLayoutConstraint!
+    private let speedColumnsStack = NSStackView()
+    private let downloadResultLabel = NSTextField(labelWithString: "--")
+    private let uploadResultLabel = NSTextField(labelWithString: "--")
 
     // Collapsible preferences drawer
     private let settingsDrawer = NSStackView()
@@ -162,23 +173,72 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
             ? VectorIcons.statusColor(for: .dropImminent)
             : .labelColor
 
-        // Action row
+        // Action row & Speed test panel
+        let wasPanelHidden = speedPanel.isHidden
+        let wasProgressHidden = speedProgressTrack.isHidden
+        let wasColumnsHidden = speedColumnsStack.isHidden
+
         switch controller.speedTestState {
         case .idle:
-            speedButton.title = "Speed Check"
-            speedButton.toolTip = "Run a quick 3 MB download speed check"
-        case .running:
-            speedButton.title = "Testing..."
-            speedButton.toolTip = "Click to cancel speed check"
+            speedButton.title = "Speed Test"
+            speedButton.toolTip = "Run an 8s download & upload speed test"
+            speedPanel.isHidden = true
+
+        case .running(let progress):
+            speedButton.title = "Cancel Test"
+            speedButton.toolTip = "Click to cancel speed test"
+            speedPanel.isHidden = false
+            speedProgressTrack.isHidden = false
+            speedColumnsStack.isHidden = true
+
+            let barMaxWidth = popoverWidth - 48
+            let clamped = CGFloat(min(1.0, max(0.03, progress.progress)))
+            speedProgressWidthConstraint.constant = barMaxWidth * clamped
+
+            switch progress.phase {
+            case .downloading:
+                speedStatusLabel.stringValue = "Testing Download..."
+                speedStatusLabel.textColor = .labelColor
+                speedDetailLabel.stringValue = "↓ \(formatMbps(progress.liveMbps))"
+                speedProgressFill.layer?.backgroundColor = VectorIcons.statusColor(for: .stable).cgColor
+            case .uploading:
+                speedStatusLabel.stringValue = "Testing Upload..."
+                speedStatusLabel.textColor = .labelColor
+                let dlPart = progress.downloadMbpsSoFar.map { "↓ \(formatMbps($0)) · " } ?? ""
+                speedDetailLabel.stringValue = "\(dlPart)↑ \(formatMbps(progress.liveMbps))"
+                speedProgressFill.layer?.backgroundColor = NSColor.systemCyan.cgColor
+            }
+
         case .completed(let result):
-            let formatted = result.downloadMbps >= 100
-                ? String(format: "%.0f", result.downloadMbps)
-                : String(format: "%.1f", result.downloadMbps)
-            speedButton.title = "↓ \(formatted) Mbps"
-            speedButton.toolTip = "Click to test again"
+            speedButton.title = "Retest Speed"
+            speedButton.toolTip = "Run another 8s download & upload speed test"
+            speedPanel.isHidden = false
+            speedProgressTrack.isHidden = true
+            speedColumnsStack.isHidden = false
+
+            speedStatusLabel.stringValue = "Speed Test"
+            speedStatusLabel.textColor = .secondaryLabelColor
+            speedDetailLabel.stringValue = String(format: "%.1fs steady avg", result.durationSeconds)
+            downloadResultLabel.stringValue = "↓ \(formatMbps(result.downloadMbps))"
+            uploadResultLabel.stringValue = "↑ \(formatMbps(result.uploadMbps))"
+
         case .failed(let msg):
-            speedButton.title = msg
-            speedButton.toolTip = "Click to retry speed check"
+            speedButton.title = "Speed Test"
+            speedButton.toolTip = "Click to retry speed test"
+            speedPanel.isHidden = false
+            speedProgressTrack.isHidden = true
+            speedColumnsStack.isHidden = true
+
+            speedStatusLabel.stringValue = msg
+            speedStatusLabel.textColor = VectorIcons.statusColor(for: .dropImminent)
+            speedDetailLabel.stringValue = "Check connection"
+        }
+
+        if view.window != nil &&
+            (wasPanelHidden != speedPanel.isHidden ||
+             wasProgressHidden != speedProgressTrack.isHidden ||
+             wasColumnsHidden != speedColumnsStack.isHidden) {
+            onLayoutChange?(fittingPopoverSize())
         }
 
         simulateButton.title = controller.isSimulatingTunnel ? "Stop Demo" : "Simulate Tunnel"
@@ -223,6 +283,10 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
         mainStack.addArrangedSubview(buildTelemetryStrip())
         mainStack.addArrangedSubview(buildActionsRow())
+
+        buildSpeedPanel()
+        speedPanel.isHidden = true
+        mainStack.addArrangedSubview(speedPanel)
 
         buildSettingsDrawer()
         settingsDrawer.isHidden = true
@@ -359,6 +423,103 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         row.translatesAutoresizingMaskIntoConstraints = false
         row.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
         return row
+    }
+
+    private func buildSpeedPanel() {
+        speedPanel.wantsLayer = true
+        speedPanel.layer?.cornerRadius = 8
+        speedPanel.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.055).cgColor
+        speedPanel.translatesAutoresizingMaskIntoConstraints = false
+        speedPanel.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
+
+        speedStatusLabel.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        speedStatusLabel.textColor = .labelColor
+
+        speedDetailLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+        speedDetailLabel.textColor = .secondaryLabelColor
+        speedDetailLabel.alignment = .right
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let headerRow = NSStackView(views: [speedStatusLabel, spacer, speedDetailLabel])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        headerRow.spacing = 6
+
+        // Progress bar
+        speedProgressTrack.wantsLayer = true
+        speedProgressTrack.layer?.cornerRadius = 2.5
+        speedProgressTrack.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
+        speedProgressTrack.translatesAutoresizingMaskIntoConstraints = false
+
+        speedProgressFill.wantsLayer = true
+        speedProgressFill.layer?.cornerRadius = 2.5
+        speedProgressFill.layer?.backgroundColor = VectorIcons.statusColor(for: .stable).cgColor
+        speedProgressFill.translatesAutoresizingMaskIntoConstraints = false
+        speedProgressTrack.addSubview(speedProgressFill)
+
+        speedProgressWidthConstraint = speedProgressFill.widthAnchor.constraint(equalToConstant: 12)
+        NSLayoutConstraint.activate([
+            speedProgressTrack.heightAnchor.constraint(equalToConstant: 5),
+            speedProgressTrack.widthAnchor.constraint(equalToConstant: popoverWidth - 48),
+            speedProgressFill.leadingAnchor.constraint(equalTo: speedProgressTrack.leadingAnchor),
+            speedProgressFill.topAnchor.constraint(equalTo: speedProgressTrack.topAnchor),
+            speedProgressFill.bottomAnchor.constraint(equalTo: speedProgressTrack.bottomAnchor),
+            speedProgressWidthConstraint
+        ])
+
+        // Download / Upload side-by-side results
+        let dlCaption = NSTextField(labelWithString: "DOWNLOAD")
+        dlCaption.font = NSFont.systemFont(ofSize: 9, weight: .semibold)
+        dlCaption.textColor = .tertiaryLabelColor
+
+        downloadResultLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .semibold)
+        downloadResultLabel.textColor = VectorIcons.statusColor(for: .stable)
+
+        let dlStack = NSStackView(views: [dlCaption, downloadResultLabel])
+        dlStack.orientation = .vertical
+        dlStack.alignment = .leading
+        dlStack.spacing = 1.5
+
+        let ulCaption = NSTextField(labelWithString: "UPLOAD")
+        ulCaption.font = NSFont.systemFont(ofSize: 9, weight: .semibold)
+        ulCaption.textColor = .tertiaryLabelColor
+
+        uploadResultLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 13.5, weight: .semibold)
+        uploadResultLabel.textColor = .systemCyan
+
+        let ulStack = NSStackView(views: [ulCaption, uploadResultLabel])
+        ulStack.orientation = .vertical
+        ulStack.alignment = .leading
+        ulStack.spacing = 1.5
+
+        speedColumnsStack.orientation = .horizontal
+        speedColumnsStack.distribution = .fillEqually
+        speedColumnsStack.spacing = 10
+        speedColumnsStack.addArrangedSubview(dlStack)
+        speedColumnsStack.addArrangedSubview(ulStack)
+
+        let inner = NSStackView(views: [headerRow, speedProgressTrack, speedColumnsStack])
+        inner.orientation = .vertical
+        inner.alignment = .leading
+        inner.spacing = 6
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        speedPanel.addSubview(inner)
+
+        NSLayoutConstraint.activate([
+            inner.topAnchor.constraint(equalTo: speedPanel.topAnchor, constant: 8),
+            inner.bottomAnchor.constraint(equalTo: speedPanel.bottomAnchor, constant: -8),
+            inner.leadingAnchor.constraint(equalTo: speedPanel.leadingAnchor, constant: 10),
+            inner.trailingAnchor.constraint(equalTo: speedPanel.trailingAnchor, constant: -10)
+        ])
+    }
+
+    private func formatMbps(_ mbps: Double) -> String {
+        if mbps >= 100 {
+            return String(format: "%.0f Mbps", mbps)
+        }
+        return String(format: "%.1f Mbps", mbps)
     }
 
     private func buildSettingsDrawer() {

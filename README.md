@@ -8,7 +8,7 @@ An ultra-lightweight native macOS menu bar network seismograph that detects late
 - **Zero Subprocess Overhead**: Probes directly over non-privileged Darwin `SOCK_DGRAM` `IPPROTO_ICMP` sockets with automatic TCP port-443 handshake fallback (when a captive or restricted Wi-Fi network blocks ICMP).
 - **Predictive Drop Seismograph**: Computes rolling past baseline, current-vs-baseline delta (`Δ`), linear latency slope, RFC 3550 jitter, and sliding packet loss inside a fixed-capacity 120-sample ring buffer.
 - **Cute Early-Warning Alerts**: Non-activating frosted HUD banner + native macOS Notification Center alerts with cooldown gating so you get one clear heads-up before dropping and a calm notice when you're back online.
-- **On-Demand Speed Check & Tunnel Simulator**: Click **Speed Check** for a quick 3 MB download test (never runs in the background), or click **Simulate Tunnel** to preview the underground drop-warning workflow anytime.
+- **On-Demand Speed Test & Tunnel Simulator**: Click **Speed Test** for an 8-second steady-state download & upload benchmark (warm-up excluded, never runs in the background), or click **Simulate Tunnel** to preview the underground drop-warning workflow anytime.
 - **Scalable Vector Iconography**: Custom SVG mark (`Assets/TremorIcon.svg`) and CoreGraphics live sparkline rendered crisply across Retina and light/dark menu bars.
 
 ## Build & Run Locally

@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         simItem.target = self
         menu.addItem(simItem)
 
-        let speedItem = NSMenuItem(title: "Run Speed Check", action: #selector(menuRunSpeedCheck), keyEquivalent: "")
+        let speedItem = NSMenuItem(title: "Run Speed Test", action: #selector(menuRunSpeedCheck), keyEquivalent: "")
         speedItem.target = self
         menu.addItem(speedItem)
 
