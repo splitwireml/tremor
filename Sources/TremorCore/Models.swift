@@ -1,0 +1,254 @@
+import Foundation
+
+public enum ProbeMethod: String, Codable, Sendable, Equatable {
+    case icmp
+    case tcp
+    case simulated
+
+    public var displayName: String {
+        switch self {
+        case .icmp: return "ICMP"
+        case .tcp: return "TCP"
+        case .simulated: return "SIM"
+        }
+    }
+}
+
+public enum ProbeMode: String, CaseIterable, Codable, Sendable, Equatable {
+    case auto
+    case icmp
+    case tcp
+
+    public var displayName: String {
+        switch self {
+        case .auto: return "Auto"
+        case .icmp: return "ICMP"
+        case .tcp: return "TCP"
+        }
+    }
+}
+
+public enum SignalState: String, Codable, Sendable, Equatable {
+    case calibrating
+    case stable
+    case tremor
+    case dropImminent
+    case offline
+
+    public var displayName: String {
+        switch self {
+        case .calibrating: return "Calibrating"
+        case .stable: return "Stable"
+        case .tremor: return "Tremor"
+        case .dropImminent: return "Drop Imminent"
+        case .offline: return "Offline"
+        }
+    }
+}
+
+public enum Sensitivity: String, CaseIterable, Codable, Sendable, Equatable {
+    case sensitive
+    case balanced
+    case relaxed
+
+    public var displayName: String {
+        switch self {
+        case .sensitive: return "Sensitive"
+        case .balanced: return "Balanced"
+        case .relaxed: return "Relaxed"
+        }
+    }
+
+    public var multiplier: Double {
+        switch self {
+        case .sensitive: return 1.25
+        case .balanced: return 1.0
+        case .relaxed: return 0.80
+        }
+    }
+}
+
+public enum MenuBarDisplayMode: String, CaseIterable, Codable, Sendable, Equatable {
+    case sparklineAndMs
+    case iconAndMs
+    case iconOnly
+
+    public var displayName: String {
+        switch self {
+        case .sparklineAndMs: return "Sparkline + ms"
+        case .iconAndMs: return "Icon + ms"
+        case .iconOnly: return "Icon Only"
+        }
+    }
+}
+
+public enum AlertStyle: String, CaseIterable, Codable, Sendable, Equatable {
+    case both
+    case floatingToast
+    case systemNotification
+    case silent
+
+    public var displayName: String {
+        switch self {
+        case .both: return "Toast + System"
+        case .floatingToast: return "Floating Toast"
+        case .systemNotification: return "System Only"
+        case .silent: return "Silent"
+        }
+    }
+
+    public var showsToast: Bool {
+        self == .both || self == .floatingToast
+    }
+
+    public var showsSystemNotification: Bool {
+        self == .both || self == .systemNotification
+    }
+}
+
+public struct ProbeSample: Sendable, Equatable {
+    public let timestamp: Date
+    public let rttMs: Double?
+    public let sequence: UInt16
+    public let method: ProbeMethod
+
+    public init(timestamp: Date = Date(), rttMs: Double?, sequence: UInt16, method: ProbeMethod) {
+        self.timestamp = timestamp
+        self.rttMs = rttMs
+        self.sequence = sequence
+        self.method = method
+    }
+}
+
+public struct DropPrediction: Sendable, Equatable {
+    public let state: SignalState
+    public let riskScore: Int
+    public let currentMs: Double?
+    public let baselineMs: Double?
+    public let deltaMs: Double?
+    public let jitterMs: Double
+    public let slopeMsPerSample: Double
+    public let lossPercent: Double
+    public let consecutiveTimeouts: Int
+    public let reasons: [String]
+
+    public init(
+        state: SignalState,
+        riskScore: Int,
+        currentMs: Double?,
+        baselineMs: Double?,
+        deltaMs: Double?,
+        jitterMs: Double,
+        slopeMsPerSample: Double,
+        lossPercent: Double,
+        consecutiveTimeouts: Int,
+        reasons: [String]
+    ) {
+        self.state = state
+        self.riskScore = riskScore
+        self.currentMs = currentMs
+        self.baselineMs = baselineMs
+        self.deltaMs = deltaMs
+        self.jitterMs = jitterMs
+        self.slopeMsPerSample = slopeMsPerSample
+        self.lossPercent = lossPercent
+        self.consecutiveTimeouts = consecutiveTimeouts
+        self.reasons = reasons
+    }
+
+    public static let initial = DropPrediction(
+        state: .calibrating,
+        riskScore: 0,
+        currentMs: nil,
+        baselineMs: nil,
+        deltaMs: nil,
+        jitterMs: 0,
+        slopeMsPerSample: 0,
+        lossPercent: 0,
+        consecutiveTimeouts: 0,
+        reasons: ["Calibrating baseline..."]
+    )
+}
+
+public enum AlertEvent: Sendable, Equatable {
+    case dropImminent(DropPrediction)
+    case connectionLost(DropPrediction)
+    case connectionRestored(currentMs: Double)
+}
+
+public struct HostPreset: Sendable, Equatable {
+    public let label: String
+    public let host: String
+
+    public init(label: String, host: String) {
+        self.label = label
+        self.host = host
+    }
+}
+
+public struct MonitorSettings: Codable, Sendable, Equatable {
+    public var targetHost: String
+    public var probeMode: ProbeMode
+    public var intervalSeconds: Double
+    public var sensitivity: Sensitivity
+    public var menuBarDisplayMode: MenuBarDisplayMode
+    public var alertStyle: AlertStyle
+    public var soundEnabled: Bool
+    public var alertCooldownSeconds: Double
+
+    public static let presetHosts: [HostPreset] = [
+        HostPreset(label: "1.1.1.1 (Cloudflare)", host: "1.1.1.1"),
+        HostPreset(label: "8.8.8.8 (Google)", host: "8.8.8.8"),
+        HostPreset(label: "9.9.9.9 (Quad9)", host: "9.9.9.9")
+    ]
+
+    public static let `default` = MonitorSettings(
+        targetHost: "1.1.1.1",
+        probeMode: .auto,
+        intervalSeconds: 1.0,
+        sensitivity: .balanced,
+        menuBarDisplayMode: .sparklineAndMs,
+        alertStyle: .both,
+        soundEnabled: true,
+        alertCooldownSeconds: 45.0
+    )
+
+    public init(
+        targetHost: String,
+        probeMode: ProbeMode,
+        intervalSeconds: Double,
+        sensitivity: Sensitivity,
+        menuBarDisplayMode: MenuBarDisplayMode,
+        alertStyle: AlertStyle,
+        soundEnabled: Bool,
+        alertCooldownSeconds: Double
+    ) {
+        self.targetHost = targetHost
+        self.probeMode = probeMode
+        self.intervalSeconds = intervalSeconds
+        self.sensitivity = sensitivity
+        self.menuBarDisplayMode = menuBarDisplayMode
+        self.alertStyle = alertStyle
+        self.soundEnabled = soundEnabled
+        self.alertCooldownSeconds = alertCooldownSeconds
+    }
+}
+
+public struct SpeedTestResult: Sendable, Equatable {
+    public let downloadMbps: Double
+    public let bytesTransferred: Int
+    public let durationSeconds: Double
+    public let timestamp: Date
+
+    public init(
+        downloadMbps: Double,
+        bytesTransferred: Int,
+        durationSeconds: Double,
+        timestamp: Date = Date()
+    ) {
+        self.downloadMbps = downloadMbps
+        self.bytesTransferred = bytesTransferred
+        self.durationSeconds = durationSeconds
+        self.timestamp = timestamp
+    }
+}

@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-bundle:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Validate SVG assets and Homebrew Cask syntax
+        run: |
+          ruby -c Casks/tremor.rb
+          python3 -c "import xml.etree.ElementTree as ET; [ET.parse(p) for p in ('Assets/TremorIcon.svg','Assets/TremorAppIcon.svg')]"
+
+      - name: Build and verify Tremor.app bundle
+        run: |
+          ./scripts/build-app.sh
+          codesign --verify --deep --strict dist/Tremor.app
+          plutil -lint dist/Tremor.app/Contents/Info.plist

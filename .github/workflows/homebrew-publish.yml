@@ -1,0 +1,48 @@
+name: Publish Homebrew Cask
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Tested and approved release version (e.g. 0.1.0)"
+        required: true
+      sha256:
+        description: "SHA-256 of the verified macOS zip archive"
+        required: true
+      tap_repository:
+        description: "Target Homebrew tap repository (owner/homebrew-tap)"
+        required: true
+
+jobs:
+  publish-cask:
+    # Only runs on explicit manual dispatch after testing & visual inspection.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Tremor repository
+        uses: actions/checkout@v4
+
+      - name: Checkout target Homebrew tap
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.tap_repository }}
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update and validate Cask formula
+        run: |
+          mkdir -p homebrew-tap/Casks
+          sed \
+            -e "s/version \".*\"/version \"${{ inputs.version }}\"/" \
+            -e "s/sha256 .*/sha256 \"${{ inputs.sha256 }}\"/" \
+            Casks/tremor.rb > homebrew-tap/Casks/tremor.rb
+          ruby -c homebrew-tap/Casks/tremor.rb
+
+      - name: Push Cask update to tap
+        working-directory: homebrew-tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/tremor.rb
+          git commit -m "tremor ${{ inputs.version }}"
+          git push

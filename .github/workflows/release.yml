@@ -1,0 +1,60 @@
+name: Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build universal release archive
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          ./scripts/package-release.sh --universal
+          ZIP="dist/Tremor-${VERSION}-macos.zip"
+          shasum -a 256 "$ZIP" > "${ZIP}.sha256"
+
+      - name: Upload build artifacts for manual inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tremor-${{ steps.meta.outputs.version }}-macos
+          path: |
+            dist/Tremor-${{ steps.meta.outputs.version }}-macos.zip
+            dist/Tremor-${{ steps.meta.outputs.version }}-macos.zip.sha256
+
+      - name: Create draft GitHub Release (holds Homebrew publishing until inspected)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: Tremor v${{ steps.meta.outputs.version }}
+          draft: true
+          generate_release_notes: true
+          files: |
+            dist/Tremor-${{ steps.meta.outputs.version }}-macos.zip
+            dist/Tremor-${{ steps.meta.outputs.version }}-macos.zip.sha256

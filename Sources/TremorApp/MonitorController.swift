@@ -1,0 +1,372 @@
+import Darwin
+import Foundation
+import Network
+import ServiceManagement
+import TremorCore
+
+enum SpeedTestState: Equatable {
+    case idle
+    case running
+    case completed(SpeedTestResult)
+    case failed(String)
+}
+
+@MainActor
+final class MonitorController {
+    private static let defaultsKey = "com.tremor.network-seismograph.settings"
+
+    var onUpdate: (() -> Void)?
+
+    private(set) var settings: MonitorSettings
+    private(set) var prediction: DropPrediction = .initial
+    private(set) var samples: [ProbeSample] = []
+    private(set) var isPaused: Bool = false
+    private(set) var isSimulatingTunnel: Bool = false
+    private(set) var simulationStep: Int = 0
+    private(set) var activeInterfaceLabel: String = "Checking"
+    private(set) var pathSatisfied: Bool = true
+    private(set) var activeMethod: ProbeMethod = .icmp
+    private(set) var speedTestState: SpeedTestState = .idle
+    private(set) var residentMemoryMB: Double = 0
+
+    private let prober = NetworkProber()
+    private let speedTester = SpeedTester()
+    private let notificationManager = NotificationManager()
+    private let hudToastController = HUDToastController()
+
+    private var analyzer: SeismographAnalyzer
+    private var pathMonitor: NWPathMonitor?
+    private let pathQueue = DispatchQueue(label: "com.tremor.path-monitor", qos: .utility)
+
+    private var monitorTask: Task<Void, Never>?
+    private var simulationTask: Task<Void, Never>?
+    private var speedTestTask: Task<Void, Never>?
+    private var sequence: UInt16 = 0
+    private var memoryTickCounter: Int = 0
+
+    init() {
+        let loadedSettings = Self.loadSettings()
+        self.settings = loadedSettings
+        self.analyzer = SeismographAnalyzer(
+            capacity: 120,
+            sensitivity: loadedSettings.sensitivity,
+            alertCooldownSeconds: loadedSettings.alertCooldownSeconds
+        )
+        self.residentMemoryMB = Self.readResidentMemoryMB()
+    }
+
+    func start() {
+        notificationManager.requestAuthorizationIfAvailable()
+        startPathMonitor()
+        startProbeLoop()
+        onUpdate?()
+    }
+
+    func stop() {
+        monitorTask?.cancel()
+        monitorTask = nil
+        simulationTask?.cancel()
+        simulationTask = nil
+        speedTestTask?.cancel()
+        speedTestTask = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
+    func togglePause() {
+        isPaused.toggle()
+        if isPaused {
+            monitorTask?.cancel()
+            monitorTask = nil
+            if isSimulatingTunnel {
+                stopTunnelSimulation(resetToLive: false)
+            }
+        } else {
+            startProbeLoop()
+        }
+        onUpdate?()
+    }
+
+    func toggleTunnelSimulation() {
+        if isSimulatingTunnel {
+            stopTunnelSimulation(resetToLive: true)
+        } else {
+            startTunnelSimulation()
+        }
+    }
+
+    func runSpeedTest() {
+        if case .running = speedTestState {
+            speedTestTask?.cancel()
+            speedTestTask = nil
+            speedTestState = .idle
+            onUpdate?()
+            return
+        }
+
+        speedTestState = .running
+        onUpdate?()
+
+        speedTestTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await self.speedTester.runDownloadTest()
+                guard !Task.isCancelled else { return }
+                self.speedTestState = .completed(result)
+            } catch is CancellationError {
+                self.speedTestState = .idle
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.speedTestState = .failed("Check failed")
+            }
+            self.onUpdate?()
+        }
+    }
+
+    func triggerTestAlert() {
+        let preview = DropPrediction(
+            state: .dropImminent,
+            riskScore: 86,
+            currentMs: 184,
+            baselineMs: 24,
+            deltaMs: 160,
+            jitterMs: 42,
+            slopeMsPerSample: 28,
+            lossPercent: 10,
+            consecutiveTimeouts: 0,
+            reasons: ["RTT +160 ms above baseline", "Climbing +28 ms/sample"]
+        )
+        dispatchAlert(.dropImminent(preview), forceToast: true)
+    }
+
+    func updateSettings(_ transform: (inout MonitorSettings) -> Void) {
+        let oldHost = settings.targetHost
+        let oldMode = settings.probeMode
+        let oldInterval = settings.intervalSeconds
+
+        transform(&settings)
+        Self.saveSettings(settings)
+
+        analyzer.updateSensitivity(settings.sensitivity)
+        analyzer.updateAlertCooldown(settings.alertCooldownSeconds)
+
+        if settings.targetHost != oldHost || settings.probeMode != oldMode {
+            prober.resetAutoFallback()
+            if !isSimulatingTunnel {
+                analyzer.reset()
+                samples.removeAll()
+                prediction = .initial
+            }
+        }
+
+        if settings.intervalSeconds != oldInterval && !isPaused && !isSimulatingTunnel {
+            startProbeLoop()
+        }
+
+        onUpdate?()
+    }
+
+    var canConfigureLaunchAtLogin: Bool {
+        NotificationManager.isAppBundle
+    }
+
+    var isLaunchAtLoginEnabled: Bool {
+        guard NotificationManager.isAppBundle else { return false }
+        return SMAppService.mainApp.status == .enabled
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        guard NotificationManager.isAppBundle else { return }
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Silently ignore if user denied or OS rejected registration outside /Applications.
+        }
+        onUpdate?()
+    }
+
+    // MARK: - Private Loops
+
+    private func startPathMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = (path.status == .satisfied)
+            let iface: String
+            if !satisfied {
+                iface = "Offline"
+            } else if path.usesInterfaceType(.wifi) {
+                iface = "Wi-Fi"
+            } else if path.usesInterfaceType(.wiredEthernet) {
+                iface = "Ethernet"
+            } else if path.usesInterfaceType(.cellular) {
+                iface = "Cellular"
+            } else {
+                iface = "Online"
+            }
+
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let changed = self.pathSatisfied != satisfied
+                self.pathSatisfied = satisfied
+                self.activeInterfaceLabel = iface
+                if changed && !self.isPaused && !self.isSimulatingTunnel {
+                    self.startProbeLoop()
+                }
+                self.onUpdate?()
+            }
+        }
+        monitor.start(queue: pathQueue)
+        pathMonitor = monitor
+    }
+
+    private func startProbeLoop() {
+        monitorTask?.cancel()
+        guard !isPaused, !isSimulatingTunnel else { return }
+
+        monitorTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                let currentSettings = self.settings
+                let satisfied = self.pathSatisfied
+                self.sequence &+= 1
+                let seq = self.sequence
+                let timeoutMs = min(1200, max(450, Int(currentSettings.intervalSeconds * 850)))
+
+                let sample = await self.prober.probe(
+                    host: currentSettings.targetHost,
+                    mode: currentSettings.probeMode,
+                    timeoutMs: timeoutMs,
+                    sequence: seq,
+                    pathSatisfied: satisfied
+                )
+                guard !Task.isCancelled else { break }
+
+                self.activeMethod = sample.method
+                self.ingestSample(sample, pathSatisfied: satisfied, bypassCooldown: false)
+
+                let delayNs = UInt64(max(0.25, currentSettings.intervalSeconds) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: delayNs)
+            }
+        }
+    }
+
+    private func startTunnelSimulation() {
+        monitorTask?.cancel()
+        monitorTask = nil
+        simulationTask?.cancel()
+
+        isPaused = false
+        isSimulatingTunnel = true
+        simulationStep = 0
+        analyzer.reset()
+        samples.removeAll()
+        prediction = .initial
+        activeMethod = .simulated
+        onUpdate?()
+
+        simulationTask = Task { [weak self] in
+            guard let self else { return }
+            let startDate = Date()
+            let total = TunnelSimulator.sequenceRttsMs.count
+
+            for idx in 0..<total {
+                guard !Task.isCancelled else { return }
+                self.simulationStep = idx + 1
+                let sample = TunnelSimulator.sample(at: idx, startDate: startDate, interval: 1.0)
+                let simulatedPathOK = sample.rttMs != nil || idx < 11
+                self.ingestSample(sample, pathSatisfied: simulatedPathOK, bypassCooldown: true)
+
+                if idx < total - 1 {
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                }
+            }
+
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            self.stopTunnelSimulation(resetToLive: true)
+        }
+    }
+
+    private func stopTunnelSimulation(resetToLive: Bool) {
+        simulationTask?.cancel()
+        simulationTask = nil
+        isSimulatingTunnel = false
+        simulationStep = 0
+
+        if resetToLive {
+            analyzer.reset()
+            samples.removeAll()
+            prediction = .initial
+            if !isPaused {
+                startProbeLoop()
+            }
+        }
+        onUpdate?()
+    }
+
+    private func ingestSample(_ sample: ProbeSample, pathSatisfied: Bool, bypassCooldown: Bool) {
+        let outcome = analyzer.ingest(
+            sample,
+            networkPathSatisfied: pathSatisfied,
+            bypassCooldown: bypassCooldown
+        )
+        samples = analyzer.history.elements
+        prediction = outcome.prediction
+
+        memoryTickCounter += 1
+        if memoryTickCounter >= 5 || residentMemoryMB == 0 {
+            memoryTickCounter = 0
+            residentMemoryMB = Self.readResidentMemoryMB()
+        }
+
+        if let alert = outcome.alert {
+            dispatchAlert(alert, forceToast: false)
+        }
+
+        onUpdate?()
+    }
+
+    private func dispatchAlert(_ event: AlertEvent, forceToast: Bool) {
+        let style = settings.alertStyle
+        let sound = settings.soundEnabled
+
+        if forceToast || style.showsToast {
+            hudToastController.show(event: event, soundEnabled: sound)
+        }
+        if style.showsSystemNotification {
+            notificationManager.deliver(event, soundEnabled: forceToast ? false : sound)
+        }
+    }
+
+    // MARK: - Persistence & Telemetry
+
+    private static func loadSettings() -> MonitorSettings {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let decoded = try? JSONDecoder().decode(MonitorSettings.self, from: data) else {
+            return .default
+        }
+        return decoded
+    }
+
+    private static func saveSettings(_ settings: MonitorSettings) {
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+        }
+    }
+
+    private static func readResidentMemoryMB() -> Double {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { infoPtr in
+            infoPtr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
+                task_info(task_self_trap(), task_flavor_t(MACH_TASK_BASIC_INFO), intPtr, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return 0 }
+        return Double(info.resident_size) / (1024.0 * 1024.0)
+    }
+}
