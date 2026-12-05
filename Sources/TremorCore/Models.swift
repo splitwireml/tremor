@@ -111,12 +111,23 @@ public struct ProbeSample: Sendable, Equatable {
     public let rttMs: Double?
     public let sequence: UInt16
     public let method: ProbeMethod
+    public let bytesSent: UInt64
+    public let bytesReceived: UInt64
 
-    public init(timestamp: Date = Date(), rttMs: Double?, sequence: UInt16, method: ProbeMethod) {
+    public init(
+        timestamp: Date = Date(),
+        rttMs: Double?,
+        sequence: UInt16,
+        method: ProbeMethod,
+        bytesSent: UInt64 = 0,
+        bytesReceived: UInt64 = 0
+    ) {
         self.timestamp = timestamp
         self.rttMs = rttMs
         self.sequence = sequence
         self.method = method
+        self.bytesSent = bytesSent
+        self.bytesReceived = bytesReceived
     }
 }
 

@@ -109,4 +109,46 @@ struct DataUsageTrackerTests {
         #expect(!InterfaceByteReader.shouldTrackInterface(name: "bridge0", flags: upRunning))
         #expect(!InterfaceByteReader.shouldTrackInterface(name: "en0", flags: UInt32(IFF_UP))) // Not running
     }
+
+    @Test("Tracks Tremor self-consumption separately for probes and speed tests")
+    func tracksAppSelfConsumptionSeparately() {
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        var tracker = DataUsageTracker()
+
+        // While stopped, app-only probes and tests are ignored
+        tracker.recordAppProbe(bytesSent: 40, bytesReceived: 40)
+        tracker.recordAppSpeedTest(downloadBytes: 1_000_000, uploadBytes: 500_000)
+        #expect(tracker.snapshot(now: t0).appTotalBytes == 0)
+
+        tracker.start(now: t0, counters: [:])
+        tracker.recordAppProbe(bytesSent: 40, bytesReceived: 40)
+        tracker.recordAppProbe(bytesSent: 40, bytesReceived: 40)
+        tracker.recordAppSpeedTest(downloadBytes: 5_000_000, uploadBytes: 2_000_000)
+
+        let snap = tracker.snapshot(now: t0.addingTimeInterval(5))
+        #expect(snap.appProbeBytes == 160)
+        #expect(snap.appSpeedTestBytes == 7_000_000)
+        #expect(snap.appTotalBytes == 7_000_160)
+
+        tracker.reset(now: t0.addingTimeInterval(6), counters: [:])
+        let afterReset = tracker.snapshot(now: t0.addingTimeInterval(6))
+        #expect(afterReset.appProbeBytes == 0)
+        #expect(afterReset.appSpeedTestBytes == 0)
+        #expect(afterReset.appTotalBytes == 0)
+    }
+
+    @Test("NetworkProber consumes zero bytes when network path is unsatisfied")
+    func proberConsumesZeroBytesOffline() async {
+        let prober = NetworkProber()
+        let sample = await prober.probe(
+            host: "1.1.1.1",
+            mode: .auto,
+            timeoutMs: 300,
+            sequence: 1,
+            pathSatisfied: false
+        )
+        #expect(sample.rttMs == nil)
+        #expect(sample.bytesSent == 0)
+        #expect(sample.bytesReceived == 0)
+    }
 }

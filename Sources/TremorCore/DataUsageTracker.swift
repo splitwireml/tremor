@@ -14,6 +14,8 @@ public struct InterfaceByteCounters: Sendable, Equatable {
 public struct DataUsageSnapshot: Sendable, Equatable {
     public let receivedBytes: UInt64
     public let sentBytes: UInt64
+    public let appProbeBytes: UInt64
+    public let appSpeedTestBytes: UInt64
     public let elapsedSeconds: TimeInterval
     public let isRunning: Bool
 
@@ -21,14 +23,22 @@ public struct DataUsageSnapshot: Sendable, Equatable {
         receivedBytes &+ sentBytes
     }
 
+    public var appTotalBytes: UInt64 {
+        appProbeBytes &+ appSpeedTestBytes
+    }
+
     public init(
         receivedBytes: UInt64 = 0,
         sentBytes: UInt64 = 0,
+        appProbeBytes: UInt64 = 0,
+        appSpeedTestBytes: UInt64 = 0,
         elapsedSeconds: TimeInterval = 0,
         isRunning: Bool = false
     ) {
         self.receivedBytes = receivedBytes
         self.sentBytes = sentBytes
+        self.appProbeBytes = appProbeBytes
+        self.appSpeedTestBytes = appSpeedTestBytes
         self.elapsedSeconds = elapsedSeconds
         self.isRunning = isRunning
     }
@@ -121,6 +131,8 @@ public enum InterfaceByteReader {
 public struct DataUsageTracker: Sendable {
     public private(set) var receivedBytes: UInt64 = 0
     public private(set) var sentBytes: UInt64 = 0
+    public private(set) var appProbeBytes: UInt64 = 0
+    public private(set) var appSpeedTestBytes: UInt64 = 0
     public private(set) var accumulatedSeconds: TimeInterval = 0
     public private(set) var sessionStartedAt: Date?
     public private(set) var isRunning: Bool = false
@@ -163,6 +175,8 @@ public struct DataUsageTracker: Sendable {
     public mutating func reset(now: Date = Date(), counters: [String: InterfaceByteCounters]) {
         receivedBytes = 0
         sentBytes = 0
+        appProbeBytes = 0
+        appSpeedTestBytes = 0
         accumulatedSeconds = 0
         if isRunning {
             sessionStartedAt = now
@@ -171,6 +185,16 @@ public struct DataUsageTracker: Sendable {
             sessionStartedAt = nil
             lastCounters = nil
         }
+    }
+
+    public mutating func recordAppProbe(bytesSent: UInt64, bytesReceived: UInt64) {
+        guard isRunning else { return }
+        appProbeBytes &+= (bytesSent &+ bytesReceived)
+    }
+
+    public mutating func recordAppSpeedTest(downloadBytes: UInt64, uploadBytes: UInt64) {
+        guard isRunning else { return }
+        appSpeedTestBytes &+= (downloadBytes &+ uploadBytes)
     }
 
     public mutating func sample(now: Date = Date(), counters: [String: InterfaceByteCounters]) {
@@ -199,6 +223,8 @@ public struct DataUsageTracker: Sendable {
         return DataUsageSnapshot(
             receivedBytes: receivedBytes,
             sentBytes: sentBytes,
+            appProbeBytes: appProbeBytes,
+            appSpeedTestBytes: appSpeedTestBytes,
             elapsedSeconds: liveElapsed,
             isRunning: isRunning
         )

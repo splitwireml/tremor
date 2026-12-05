@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import Network
@@ -44,6 +45,8 @@ final class MonitorController {
     private var simulationTask: Task<Void, Never>?
     private var speedTestTask: Task<Void, Never>?
     private var dataTimerTask: Task<Void, Never>?
+    private var sleepObservers: [NSObjectProtocol] = []
+    private var suspendedForSleep: Bool = false
     private var sequence: UInt16 = 0
     private var memoryTickCounter: Int = 0
 
@@ -62,6 +65,7 @@ final class MonitorController {
         notificationManager.requestAuthorizationIfAvailable()
         dataTracker.start(counters: InterfaceByteReader.readCounters())
         dataUsage = dataTracker.snapshot()
+        startSleepObservers()
         startDataTimerLoop()
         startPathMonitor()
         startProbeLoop()
@@ -69,6 +73,11 @@ final class MonitorController {
     }
 
     func stop() {
+        for observer in sleepObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        sleepObservers.removeAll()
+
         monitorTask?.cancel()
         monitorTask = nil
         simulationTask?.cancel()
@@ -139,13 +148,23 @@ final class MonitorController {
         speedTestTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await self.speedTester.runFullTest { [weak self] progress in
-                    Task { @MainActor in
-                        guard let self, case .running = self.speedTestState else { return }
-                        self.speedTestState = .running(progress)
-                        self.onUpdate?()
+                let result = try await self.speedTester.runFullTest(
+                    onProgress: { [weak self] progress in
+                        Task { @MainActor in
+                            guard let self, case .running = self.speedTestState else { return }
+                            self.speedTestState = .running(progress)
+                            self.onUpdate?()
+                        }
+                    },
+                    onStageBytes: { [weak self] received, sent in
+                        Task { @MainActor in
+                            guard let self else { return }
+                            self.dataTracker.recordAppSpeedTest(downloadBytes: received, uploadBytes: sent)
+                            self.dataUsage = self.dataTracker.snapshot()
+                            self.onUpdate?()
+                        }
                     }
-                }
+                )
                 guard !Task.isCancelled else { return }
                 self.speedTestState = .completed(result)
             } catch is CancellationError {
@@ -226,6 +245,46 @@ final class MonitorController {
 
     // MARK: - Private Loops
 
+    private func startSleepObservers() {
+        guard sleepObservers.isEmpty else { return }
+        let wsCenter = NSWorkspace.shared.notificationCenter
+
+        let willSleep = wsCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.suspendedForSleep = true
+                self.monitorTask?.cancel()
+                self.monitorTask = nil
+                self.dataTimerTask?.cancel()
+                self.dataTimerTask = nil
+            }
+        }
+
+        let didWake = wsCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.suspendedForSleep = false
+                if !self.isPaused && !self.isSimulatingTunnel {
+                    self.startProbeLoop()
+                }
+                if self.dataTracker.isRunning {
+                    self.startDataTimerLoop()
+                }
+                self.onUpdate?()
+            }
+        }
+
+        sleepObservers = [willSleep, didWake]
+    }
+
     private func startDataTimerLoop() {
         dataTimerTask?.cancel()
         guard dataTracker.isRunning else { return }
@@ -276,7 +335,7 @@ final class MonitorController {
 
     private func startProbeLoop() {
         monitorTask?.cancel()
-        guard !isPaused, !isSimulatingTunnel else { return }
+        guard !isPaused, !isSimulatingTunnel, !suspendedForSleep else { return }
 
         monitorTask = Task { [weak self] in
             guard let self else { return }
@@ -367,6 +426,11 @@ final class MonitorController {
         )
         samples = analyzer.history.elements
         prediction = outcome.prediction
+
+        if sample.method != .simulated {
+            dataTracker.recordAppProbe(bytesSent: sample.bytesSent, bytesReceived: sample.bytesReceived)
+            dataUsage = dataTracker.snapshot()
+        }
 
         memoryTickCounter += 1
         if memoryTickCounter >= 5 || residentMemoryMB == 0 {

@@ -89,7 +89,8 @@ public final class SpeedTester: Sendable {
     public init() {}
 
     public func runFullTest(
-        onProgress: @escaping @Sendable (SpeedTestProgress) -> Void = { _ in }
+        onProgress: @escaping @Sendable (SpeedTestProgress) -> Void = { _ in },
+        onStageBytes: @escaping @Sendable (_ received: UInt64, _ sent: UInt64) -> Void = { _, _ in }
     ) async throws -> SpeedTestResult {
         let totalStartNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
 
@@ -104,6 +105,9 @@ public final class SpeedTester: Sendable {
                     progress: fraction * 0.5,
                     downloadMbpsSoFar: nil
                 ))
+            },
+            onCompletedBytes: { bytes in
+                onStageBytes(bytes, 0)
             }
         )
 
@@ -120,6 +124,9 @@ public final class SpeedTester: Sendable {
                     progress: 0.5 + fraction * 0.5,
                     downloadMbpsSoFar: downloadStats.mbps
                 ))
+            },
+            onCompletedBytes: { bytes in
+                onStageBytes(0, bytes)
             }
         )
 
@@ -140,7 +147,8 @@ public final class SpeedTester: Sendable {
         isDownload: Bool,
         durationSeconds: Double,
         concurrency: Int,
-        onProgress: @escaping @Sendable (Double, Double) -> Void
+        onProgress: @escaping @Sendable (Double, Double) -> Void,
+        onCompletedBytes: @escaping @Sendable (UInt64) -> Void
     ) async throws -> (mbps: Double, bytes: Int) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
@@ -165,6 +173,7 @@ public final class SpeedTester: Sendable {
         return try await withTaskCancellationHandler {
             defer {
                 delegate.stop()
+                onCompletedBytes(UInt64(max(0, delegate.currentTotalBytes())))
                 session.invalidateAndCancel()
             }
 
@@ -242,6 +251,13 @@ private final class StageSessionDelegate: NSObject, URLSessionDataDelegate, URLS
         isStopped = true
         session = nil
         lock.unlock()
+    }
+
+    func currentTotalBytes() -> Int {
+        lock.lock()
+        let bytes = window.totalBytes
+        lock.unlock()
+        return bytes
     }
 
     func snapshot(at elapsed: Double) -> (liveMbps: Double, steadyMbps: Double, totalBytes: Int, fatalError: Error?) {

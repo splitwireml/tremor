@@ -9,7 +9,8 @@ An ultra-lightweight native macOS menu bar network seismograph that detects late
 - **Predictive Drop Seismograph**: Computes rolling past baseline, current-vs-baseline delta (`Δ`), linear latency slope, RFC 3550 jitter, and sliding packet loss inside a fixed-capacity 120-sample ring buffer.
 - **Cute Early-Warning Alerts**: Non-activating frosted HUD banner + native macOS Notification Center alerts with cooldown gating so you get one clear heads-up before dropping and a calm notice when you're back online.
 - **On-Demand Speed Test & Tunnel Simulator**: Click **Speed Test** for an 8-second steady-state download & upload benchmark (warm-up excluded, never runs in the background), or click **Simulate Tunnel** to preview the underground drop-warning workflow anytime.
-- **Session Data Usage Tracker**: Tracks active interface consumption (`B` → `KB` → `MB` → `GB` auto-scaling) with **Start / Stop / Reset** session timer controls.
+- **Negligible Background Data Footprint**: Sends tiny 20-byte ICMP echo payloads (~80 B IP-layer round-trip = ~288 KB/hour at 1s cadence), automatically suspends probes when offline or during Mac sleep, and displays **Tremor only** consumption separately inside the **DATA SESSION** card.
+- **Session Data Usage Tracker**: Tracks active interface consumption (`B` → `KB` → `MB` → `GB` auto-scaling) alongside Tremor's own ping & speed-test bytes with **Start / Stop / Reset** session timer controls.
 - **Scalable Vector Iconography**: Custom SVG mark (`Assets/TremorIcon.svg`) and CoreGraphics live sparkline rendered crisply across Retina and light/dark menu bars.
 
 ## Build & Run Locally

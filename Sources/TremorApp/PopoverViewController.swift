@@ -34,6 +34,7 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let dataTimerLabel = NSTextField(labelWithString: "00:00")
     private let dataTotalLabel = NSTextField(labelWithString: "0 B")
     private let dataBreakdownLabel = NSTextField(labelWithString: "↓ 0 B · ↑ 0 B")
+    private let tremorOnlyValueLabel = NSTextField(labelWithString: "0 B · pings")
     private let dataToggleButton = NSButton(title: "Stop", target: nil, action: nil)
     private let dataResetButton = NSButton(title: "", target: nil, action: nil)
 
@@ -263,6 +264,16 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         let rxFormatted = DataUsageFormatter.formatBytes(usage.receivedBytes)
         let txFormatted = DataUsageFormatter.formatBytes(usage.sentBytes)
         dataBreakdownLabel.stringValue = "↓ \(rxFormatted) · ↑ \(txFormatted)"
+
+        if usage.appSpeedTestBytes == 0 {
+            let probeStr = DataUsageFormatter.formatBytes(usage.appProbeBytes)
+            tremorOnlyValueLabel.stringValue = "\(probeStr) · pings"
+        } else {
+            let totalStr = DataUsageFormatter.formatBytes(usage.appTotalBytes)
+            let probeStr = DataUsageFormatter.formatBytes(usage.appProbeBytes)
+            tremorOnlyValueLabel.stringValue = "\(totalStr) (pings \(probeStr))"
+        }
+
         dataToggleButton.title = usage.isRunning ? "Stop" : "Start"
         dataToggleButton.toolTip = usage.isRunning ? "Pause session data timer" : "Start session data timer"
 
@@ -471,8 +482,17 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         topRow.alignment = .centerY
         topRow.spacing = 6
 
+        let systemTag = NSTextField(labelWithString: "This Mac")
+        systemTag.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        systemTag.textColor = .secondaryLabelColor
+
         dataTotalLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
         dataTotalLabel.textColor = .labelColor
+
+        let systemLeft = NSStackView(views: [systemTag, dataTotalLabel])
+        systemLeft.orientation = .horizontal
+        systemLeft.alignment = .firstBaseline
+        systemLeft.spacing = 6
 
         dataBreakdownLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
         dataBreakdownLabel.textColor = .secondaryLabelColor
@@ -481,15 +501,41 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         let spacerBottom = NSView()
         spacerBottom.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let bottomRow = NSStackView(views: [dataTotalLabel, spacerBottom, dataBreakdownLabel])
-        bottomRow.orientation = .horizontal
-        bottomRow.alignment = .firstBaseline
-        bottomRow.spacing = 8
+        let systemRow = NSStackView(views: [systemLeft, spacerBottom, dataBreakdownLabel])
+        systemRow.orientation = .horizontal
+        systemRow.alignment = .firstBaseline
+        systemRow.spacing = 8
 
-        let inner = NSStackView(views: [topRow, bottomRow])
+        // Hairline divider separating total Mac traffic from Tremor's own footprint
+        let hairline = NSView()
+        hairline.wantsLayer = true
+        hairline.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.28).cgColor
+        hairline.translatesAutoresizingMaskIntoConstraints = false
+        hairline.heightAnchor.constraint(equalToConstant: 1).isActive = true
+
+        // Tremor-only self-consumption row
+        let tremorOnlyTag = NSTextField(labelWithString: "Tremor only")
+        tremorOnlyTag.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        tremorOnlyTag.textColor = .secondaryLabelColor
+        tremorOnlyTag.toolTip = "Bytes sent and received by Tremor itself (~80 B per ICMP ping round-trip)"
+
+        tremorOnlyValueLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
+        tremorOnlyValueLabel.textColor = VectorIcons.statusColor(for: .stable)
+        tremorOnlyValueLabel.alignment = .right
+        tremorOnlyValueLabel.toolTip = "Background ping traffic (~288 KB/hr at 1s cadence) plus any manual Speed Tests"
+
+        let spacerTremor = NSView()
+        spacerTremor.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let tremorRow = NSStackView(views: [tremorOnlyTag, spacerTremor, tremorOnlyValueLabel])
+        tremorRow.orientation = .horizontal
+        tremorRow.alignment = .firstBaseline
+        tremorRow.spacing = 8
+
+        let inner = NSStackView(views: [topRow, systemRow, hairline, tremorRow])
         inner.orientation = .vertical
         inner.alignment = .leading
-        inner.spacing = 5
+        inner.spacing = 6
         inner.translatesAutoresizingMaskIntoConstraints = false
         dataUsageCard.addSubview(inner)
 
@@ -499,7 +545,9 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
             inner.leadingAnchor.constraint(equalTo: dataUsageCard.leadingAnchor, constant: 10),
             inner.trailingAnchor.constraint(equalTo: dataUsageCard.trailingAnchor, constant: -10),
             topRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
-            bottomRow.widthAnchor.constraint(equalTo: inner.widthAnchor)
+            systemRow.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            hairline.widthAnchor.constraint(equalTo: inner.widthAnchor),
+            tremorRow.widthAnchor.constraint(equalTo: inner.widthAnchor)
         ])
 
         return dataUsageCard

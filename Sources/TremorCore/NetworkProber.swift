@@ -69,32 +69,68 @@ public final class NetworkProber: @unchecked Sendable {
 
         switch mode {
         case .icmp:
-            let rtt = probeICMP(address: addr, sequence: sequence, timeoutMs: timeoutMs).rttMs
-            return ProbeSample(timestamp: now, rttMs: rtt, sequence: sequence, method: .icmp)
+            let res = probeICMP(address: addr, sequence: sequence, timeoutMs: timeoutMs)
+            return ProbeSample(
+                timestamp: now,
+                rttMs: res.rttMs,
+                sequence: sequence,
+                method: .icmp,
+                bytesSent: res.bytesSent,
+                bytesReceived: res.bytesReceived
+            )
 
         case .tcp:
-            let rtt = probeTCP(address: addr, port: tcpPort, timeoutMs: timeoutMs)
-            return ProbeSample(timestamp: now, rttMs: rtt, sequence: sequence, method: .tcp)
+            let res = probeTCP(address: addr, port: tcpPort, timeoutMs: timeoutMs)
+            return ProbeSample(
+                timestamp: now,
+                rttMs: res.rttMs,
+                sequence: sequence,
+                method: .tcp,
+                bytesSent: res.bytesSent,
+                bytesReceived: res.bytesReceived
+            )
 
         case .auto:
+            var sentAccum: UInt64 = 0
+            var recvAccum: UInt64 = 0
+
             if preferTCPInAuto && !icmpPermDenied {
                 nextAutoRecheckCount += 1
                 if nextAutoRecheckCount >= 30 {
                     nextAutoRecheckCount = 0
                     let icmpTest = probeICMP(address: addr, sequence: sequence, timeoutMs: min(timeoutMs, 700))
+                    sentAccum &+= icmpTest.bytesSent
+                    recvAccum &+= icmpTest.bytesReceived
                     if let rtt = icmpTest.rttMs {
                         preferTCPInAuto = false
                         icmpFailureStreak = 0
-                        return ProbeSample(timestamp: now, rttMs: rtt, sequence: sequence, method: .icmp)
+                        return ProbeSample(
+                            timestamp: now,
+                            rttMs: rtt,
+                            sequence: sequence,
+                            method: .icmp,
+                            bytesSent: sentAccum,
+                            bytesReceived: recvAccum
+                        )
                     }
                 }
             }
 
             if !preferTCPInAuto && !icmpPermDenied {
                 let icmpResult = probeICMP(address: addr, sequence: sequence, timeoutMs: timeoutMs)
+                sentAccum &+= icmpResult.bytesSent
+                recvAccum &+= icmpResult.bytesReceived
+
                 if let rtt = icmpResult.rttMs {
                     icmpFailureStreak = 0
-                    return ProbeSample(timestamp: now, rttMs: rtt, sequence: sequence, method: .icmp)
+                    return ProbeSample(
+                        timestamp: now,
+                        rttMs: rtt,
+                        sequence: sequence,
+                        method: .icmp,
+                        bytesSent: sentAccum,
+                        bytesReceived: recvAccum
+                    )
                 }
 
                 if icmpResult.permissionDenied {
@@ -104,21 +140,47 @@ public final class NetworkProber: @unchecked Sendable {
                     icmpFailureStreak += 1
                     if icmpFailureStreak >= 3 {
                         // Try TCP once; if TCP reaches the host when ICMP is blocked by Wi-Fi/hotspot, adopt TCP.
-                        if let tcpRtt = probeTCP(address: addr, port: tcpPort, timeoutMs: timeoutMs) {
+                        let tcpRes = probeTCP(address: addr, port: tcpPort, timeoutMs: timeoutMs)
+                        sentAccum &+= tcpRes.bytesSent
+                        recvAccum &+= tcpRes.bytesReceived
+                        if let tcpRtt = tcpRes.rttMs {
                             preferTCPInAuto = true
                             icmpFailureStreak = 0
-                            return ProbeSample(timestamp: now, rttMs: tcpRtt, sequence: sequence, method: .tcp)
+                            return ProbeSample(
+                                timestamp: now,
+                                rttMs: tcpRtt,
+                                sequence: sequence,
+                                method: .tcp,
+                                bytesSent: sentAccum,
+                                bytesReceived: recvAccum
+                            )
                         }
                     }
                 }
 
                 if !preferTCPInAuto {
-                    return ProbeSample(timestamp: now, rttMs: nil, sequence: sequence, method: .icmp)
+                    return ProbeSample(
+                        timestamp: now,
+                        rttMs: nil,
+                        sequence: sequence,
+                        method: .icmp,
+                        bytesSent: sentAccum,
+                        bytesReceived: recvAccum
+                    )
                 }
             }
 
-            let tcpRtt = probeTCP(address: addr, port: tcpPort, timeoutMs: timeoutMs)
-            return ProbeSample(timestamp: now, rttMs: tcpRtt, sequence: sequence, method: .tcp)
+            let tcpRes = probeTCP(address: addr, port: tcpPort, timeoutMs: timeoutMs)
+            sentAccum &+= tcpRes.bytesSent
+            recvAccum &+= tcpRes.bytesReceived
+            return ProbeSample(
+                timestamp: now,
+                rttMs: tcpRes.rttMs,
+                sequence: sequence,
+                method: .tcp,
+                bytesSent: sentAccum,
+                bytesReceived: recvAccum
+            )
         }
     }
 
@@ -178,11 +240,11 @@ public final class NetworkProber: @unchecked Sendable {
         address: in_addr,
         sequence: UInt16,
         timeoutMs: Int
-    ) -> (rttMs: Double?, permissionDenied: Bool) {
+    ) -> (rttMs: Double?, permissionDenied: Bool, bytesSent: UInt64, bytesReceived: UInt64) {
         let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)
         if fd < 0 {
             let err = errno
-            return (nil, err == EPERM || err == EACCES)
+            return (nil, err == EPERM || err == EACCES, 0, 0)
         }
         defer { Darwin.close(fd) }
 
@@ -214,16 +276,18 @@ public final class NetworkProber: @unchecked Sendable {
 
         if sentBytes < 0 {
             let err = errno
-            return (nil, err == EPERM || err == EACCES)
+            return (nil, err == EPERM || err == EACCES, 0, 0)
         }
 
+        // IP-layer wire size: 20-byte IPv4 header + 20-byte ICMP payload.
+        let txWireBytes = UInt64(20 + sentBytes)
         let deadlineNs = startNs + UInt64(timeoutMs) * 1_000_000
         var recvBuffer = [UInt8](repeating: 0, count: 512)
 
         while true {
             let nowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             if nowNs >= deadlineNs {
-                return (nil, false)
+                return (nil, false, txWireBytes, 0)
             }
             let remainingMs = max(1, Int((deadlineNs - nowNs) / 1_000_000))
 
@@ -233,7 +297,7 @@ public final class NetworkProber: @unchecked Sendable {
                 if pollRc < 0 && errno == EINTR {
                     continue
                 }
-                return (nil, false)
+                return (nil, false, txWireBytes, 0)
             }
 
             let readBytes = recvBuffer.withUnsafeMutableBytes { bufPtr -> Int in
@@ -245,7 +309,7 @@ public final class NetworkProber: @unchecked Sendable {
                 if errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR {
                     continue
                 }
-                return (nil, false)
+                return (nil, false, txWireBytes, 0)
             }
 
             let replyData = Data(recvBuffer[0..<readBytes])
@@ -253,14 +317,20 @@ public final class NetworkProber: @unchecked Sendable {
                parsed.sequence == sequence {
                 let endNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                 let rttMs = Double(endNs - startNs) / 1_000_000.0
-                return (rttMs, false)
+                let hasIPv4Header = ((replyData.first ?? 0) >> 4) == 4
+                let rxWireBytes = UInt64(readBytes) + (hasIPv4Header ? 0 : 20)
+                return (rttMs, false, txWireBytes, rxWireBytes)
             }
         }
     }
 
-    private func probeTCP(address: in_addr, port: UInt16, timeoutMs: Int) -> Double? {
+    private func probeTCP(
+        address: in_addr,
+        port: UInt16,
+        timeoutMs: Int
+    ) -> (rttMs: Double?, bytesSent: UInt64, bytesReceived: UInt64) {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-        guard fd >= 0 else { return nil }
+        guard fd >= 0 else { return (nil, 0, 0) }
         defer { Darwin.close(fd) }
 
         configureSocket(fd)
@@ -280,28 +350,28 @@ public final class NetworkProber: @unchecked Sendable {
 
         if connectRc == 0 {
             let endNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-            return Double(endNs - startNs) / 1_000_000.0
+            return (Double(endNs - startNs) / 1_000_000.0, 164, 112)
         }
 
         guard errno == EINPROGRESS else {
-            return nil
+            return (nil, 0, 0)
         }
 
         var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
         let pollRc = Darwin.poll(&pfd, 1, Int32(timeoutMs))
         guard pollRc > 0 else {
-            return nil
+            return (nil, 60, 0)
         }
 
         var soError: Int32 = 0
         var len = socklen_t(MemoryLayout<Int32>.size)
         let optRc = getsockopt(fd, SOL_SOCKET, SO_ERROR, &soError, &len)
         guard optRc == 0, soError == 0 else {
-            return nil
+            return (nil, 60, 0)
         }
 
         let endNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        return Double(endNs - startNs) / 1_000_000.0
+        return (Double(endNs - startNs) / 1_000_000.0, 164, 112)
     }
 
     private func configureSocket(_ fd: Int32) {
