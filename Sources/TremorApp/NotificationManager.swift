@@ -16,9 +16,32 @@ final class NotificationManager {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    func deliver(_ event: AlertEvent, soundEnabled: Bool) {
-        guard Self.isAppBundle else { return }
+    /// Delivers via macOS Notification Center only if authorized; otherwise runs `fallback` once so two alerts never fire together.
+    func deliverIfAuthorized(
+        _ event: AlertEvent,
+        soundEnabled: Bool,
+        fallback: @escaping @MainActor @Sendable () -> Void
+    ) {
+        guard Self.isAppBundle else {
+            fallback()
+            return
+        }
 
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { [weak self] settings in
+            let status = settings.authorizationStatus
+            let allowed = (status == .authorized || status == .provisional)
+            Task { @MainActor in
+                if allowed {
+                    self?.postSystemNotification(event, soundEnabled: soundEnabled)
+                } else {
+                    fallback()
+                }
+            }
+        }
+    }
+
+    private func postSystemNotification(_ event: AlertEvent, soundEnabled: Bool) {
         let content = UNMutableNotificationContent()
         switch event {
         case .dropImminent(let prediction):
@@ -33,6 +56,10 @@ final class NotificationManager {
         case .connectionRestored(let currentMs):
             content.title = "Back online!"
             content.body = "Signal stabilized at \(Int(currentMs.rounded())) ms."
+
+        case .roomAnomaly(let alert):
+            content.title = "Unusual drop in \(alert.roomName)"
+            content.body = alert.summary
         }
 
         if soundEnabled {

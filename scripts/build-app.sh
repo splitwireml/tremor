@@ -95,6 +95,10 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>Optional: allows Tremor to read your active Wi-Fi SSID name and save coordinates for rooms in your Home Wi-Fi Heat Map.</string>
+  <key>NSLocationUsageDescription</key>
+  <string>Optional: allows Tremor to read your active Wi-Fi SSID name and save coordinates for rooms in your Home Wi-Fi Heat Map.</string>
 </dict>
 </plist>
 EOF

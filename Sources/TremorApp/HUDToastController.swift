@@ -27,6 +27,11 @@ final class HUDToastController {
             title = "Back online!"
             subtitle = "Connection settled at \(Int(currentMs.rounded())) ms"
             state = .stable
+
+        case .roomAnomaly(let alert):
+            title = "Unusual drop in \(alert.roomName)"
+            subtitle = alert.summary
+            state = .tremor
         }
 
         if soundEnabled {

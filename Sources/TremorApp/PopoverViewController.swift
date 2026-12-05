@@ -5,6 +5,7 @@ import TremorCore
 final class PopoverViewController: NSViewController, NSTextFieldDelegate {
     private let controller: MonitorController
     var onLayoutChange: ((CGSize) -> Void)?
+    var onOpenHeatMap: (() -> Void)?
 
     private let popoverWidth: CGFloat = 338
     private var settingsExpanded = false
@@ -69,6 +70,7 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
     // Footer
     private let footerMetaLabel = NSTextField(labelWithString: "")
+    private let heatMapButton = NSButton(title: "Room Map", target: nil, action: nil)
     private let settingsToggleButton = NSButton(title: "Settings", target: nil, action: nil)
     private let quitButton = NSButton(title: "Quit", target: nil, action: nil)
 
@@ -793,6 +795,13 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         footerMetaLabel.textColor = .secondaryLabelColor
         footerMetaLabel.lineBreakMode = .byTruncatingTail
 
+        heatMapButton.bezelStyle = .inline
+        heatMapButton.isBordered = false
+        heatMapButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        heatMapButton.contentTintColor = .secondaryLabelColor
+        heatMapButton.target = self
+        heatMapButton.action = #selector(handleHeatMapClick)
+
         settingsToggleButton.bezelStyle = .inline
         settingsToggleButton.isBordered = false
         settingsToggleButton.font = NSFont.systemFont(ofSize: 11, weight: .medium)
@@ -810,10 +819,10 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        let row = NSStackView(views: [footerMetaLabel, spacer, settingsToggleButton, quitButton])
+        let row = NSStackView(views: [footerMetaLabel, spacer, heatMapButton, settingsToggleButton, quitButton])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 10
+        row.spacing = 9
         row.translatesAutoresizingMaskIntoConstraints = false
         row.widthAnchor.constraint(equalToConstant: popoverWidth - 28).isActive = true
         return row
@@ -897,6 +906,10 @@ final class PopoverViewController: NSViewController, NSTextFieldDelegate {
 
     @objc private func handleSettingsToggle() {
         toggleSettingsDrawer()
+    }
+
+    @objc private func handleHeatMapClick() {
+        onOpenHeatMap?()
     }
 
     @objc private func handleTargetPresetChanged() {

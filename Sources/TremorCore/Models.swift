@@ -83,26 +83,27 @@ public enum MenuBarDisplayMode: String, CaseIterable, Codable, Sendable, Equatab
 }
 
 public enum AlertStyle: String, CaseIterable, Codable, Sendable, Equatable {
-    case both
     case floatingToast
     case systemNotification
     case silent
 
     public var displayName: String {
         switch self {
-        case .both: return "Toast + System"
-        case .floatingToast: return "Floating Toast"
-        case .systemNotification: return "System Only"
+        case .floatingToast: return "Tremor HUD"
+        case .systemNotification: return "macOS Banner"
         case .silent: return "Silent"
         }
     }
 
-    public var showsToast: Bool {
-        self == .both || self == .floatingToast
-    }
-
-    public var showsSystemNotification: Bool {
-        self == .both || self == .systemNotification
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = (try? container.decode(String.self)) ?? Self.floatingToast.rawValue
+        // Migrate legacy dual-delivery "both" setting to single-channel Tremor HUD.
+        if raw == "both" {
+            self = .floatingToast
+        } else {
+            self = AlertStyle(rawValue: raw) ?? .floatingToast
+        }
     }
 }
 
@@ -185,6 +186,7 @@ public enum AlertEvent: Sendable, Equatable {
     case dropImminent(DropPrediction)
     case connectionLost(DropPrediction)
     case connectionRestored(currentMs: Double)
+    case roomAnomaly(RoomAnomalyAlert)
 }
 
 public struct HostPreset: Sendable, Equatable {
@@ -219,7 +221,7 @@ public struct MonitorSettings: Codable, Sendable, Equatable {
         intervalSeconds: 1.0,
         sensitivity: .balanced,
         menuBarDisplayMode: .sparklineAndMs,
-        alertStyle: .both,
+        alertStyle: .floatingToast,
         soundEnabled: true,
         alertCooldownSeconds: 45.0
     )

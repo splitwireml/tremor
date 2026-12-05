@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var popoverViewController: PopoverViewController!
+    private var heatMapWindowController: HeatMapWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -28,11 +29,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popoverViewController.onLayoutChange = { [weak self] size in
             self?.popover.contentSize = size
         }
+        popoverViewController.onOpenHeatMap = { [weak self] in
+            self?.menuOpenHeatMap()
+        }
 
         controller.onUpdate = { [weak self] in
             self?.refreshStatusBar()
             if self?.popover.isShown == true {
                 self?.popoverViewController.refreshUI()
+            }
+            if self?.heatMapWindowController?.window?.isVisible == true {
+                self?.heatMapWindowController?.refreshUI()
             }
         }
 
@@ -139,6 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         menu.addItem(.separator())
 
+        let heatMapItem = NSMenuItem(title: "Open Room Heat Map...", action: #selector(menuOpenHeatMap), keyEquivalent: "m")
+        heatMapItem.target = self
+        menu.addItem(heatMapItem)
+
         let settingsItem = NSMenuItem(title: "Settings...", action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -168,6 +179,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func menuResetDataSession() {
         controller.resetDataSession()
+    }
+
+    @objc private func menuOpenHeatMap() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+        if heatMapWindowController == nil {
+            heatMapWindowController = HeatMapWindowController(controller: controller)
+        }
+        heatMapWindowController?.showWindowAndRefresh()
     }
 
     @objc private func menuOpenSettings() {

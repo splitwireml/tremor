@@ -29,10 +29,14 @@ final class MonitorController {
     private(set) var activeMethod: ProbeMethod = .icmp
     private(set) var speedTestState: SpeedTestState = .idle
     private(set) var dataUsage: DataUsageSnapshot = DataUsageSnapshot()
+    private(set) var currentWiFi: WiFiSignalReading?
+    private(set) var heatMapStore: WiFiHeatMapStore
+    private(set) var selectedHeatMapSSID: String?
     private(set) var residentMemoryMB: Double = 0
 
     private let prober = NetworkProber()
     private let speedTester = SpeedTester()
+    private let wifiMonitor = WiFiMonitor()
     private let notificationManager = NotificationManager()
     private let hudToastController = HUDToastController()
 
@@ -45,6 +49,8 @@ final class MonitorController {
     private var simulationTask: Task<Void, Never>?
     private var speedTestTask: Task<Void, Never>?
     private var dataTimerTask: Task<Void, Never>?
+    private var wifiPollTask: Task<Void, Never>?
+    private var lastAutoRoomSampleDate: Date?
     private var sleepObservers: [NSObjectProtocol] = []
     private var suspendedForSleep: Bool = false
     private var sequence: UInt16 = 0
@@ -53,6 +59,9 @@ final class MonitorController {
     init() {
         let loadedSettings = Self.loadSettings()
         self.settings = loadedSettings
+        let loadedHeatMap = Self.loadHeatMapStore()
+        self.heatMapStore = loadedHeatMap
+        self.selectedHeatMapSSID = loadedHeatMap.sortedProfiles.first?.ssid
         self.analyzer = SeismographAnalyzer(
             capacity: 120,
             sensitivity: loadedSettings.sensitivity,
@@ -62,11 +71,23 @@ final class MonitorController {
     }
 
     func start() {
-        notificationManager.requestAuthorizationIfAvailable()
+        if settings.alertStyle == .systemNotification {
+            notificationManager.requestAuthorizationIfAvailable()
+        }
+        wifiMonitor.onUpdate = { [weak self] in
+            self?.refreshWiFiState()
+            self?.onUpdate?()
+        }
+        for savedSSID in wifiMonitor.savedNetworkSSIDs() {
+            heatMapStore.registerSeenSSID(savedSSID)
+        }
+        refreshWiFiState()
+
         dataTracker.start(counters: InterfaceByteReader.readCounters())
         dataUsage = dataTracker.snapshot()
         startSleepObservers()
         startDataTimerLoop()
+        startWiFiPollLoop()
         startPathMonitor()
         startProbeLoop()
         onUpdate?()
@@ -86,6 +107,8 @@ final class MonitorController {
         speedTestTask = nil
         dataTimerTask?.cancel()
         dataTimerTask = nil
+        wifiPollTask?.cancel()
+        wifiPollTask = nil
         pathMonitor?.cancel()
         pathMonitor = nil
     }
@@ -167,6 +190,7 @@ final class MonitorController {
                 )
                 guard !Task.isCancelled else { return }
                 self.speedTestState = .completed(result)
+                self.recordSpeedResultIntoActiveRoomIfOptedIn(result)
             } catch is CancellationError {
                 self.speedTestState = .idle
             } catch {
@@ -190,7 +214,7 @@ final class MonitorController {
             consecutiveTimeouts: 0,
             reasons: ["RTT +160 ms above baseline", "Climbing +28 ms/sample"]
         )
-        dispatchAlert(.dropImminent(preview), forceToast: true)
+        dispatchAlert(.dropImminent(preview), isTestPreview: true)
     }
 
     func updateSettings(_ transform: (inout MonitorSettings) -> Void) {
@@ -200,6 +224,10 @@ final class MonitorController {
 
         transform(&settings)
         Self.saveSettings(settings)
+
+        if settings.alertStyle == .systemNotification {
+            notificationManager.requestAuthorizationIfAvailable()
+        }
 
         analyzer.updateSensitivity(settings.sensitivity)
         analyzer.updateAlertCooldown(settings.alertCooldownSeconds)
@@ -261,6 +289,8 @@ final class MonitorController {
                 self.monitorTask = nil
                 self.dataTimerTask?.cancel()
                 self.dataTimerTask = nil
+                self.wifiPollTask?.cancel()
+                self.wifiPollTask = nil
             }
         }
 
@@ -278,11 +308,188 @@ final class MonitorController {
                 if self.dataTracker.isRunning {
                     self.startDataTimerLoop()
                 }
+                self.startWiFiPollLoop()
                 self.onUpdate?()
             }
         }
 
         sleepObservers = [willSleep, didWake]
+    }
+
+    // MARK: - Opt-In Wi-Fi Room Heat Map
+
+    var canRequestLocationForSSID: Bool {
+        wifiMonitor.canRequestLocation
+    }
+
+    func requestLocationAndSSIDAccess() {
+        wifiMonitor.requestLocationAndSSIDAccess()
+        refreshWiFiState()
+        onUpdate?()
+    }
+
+    func refreshWiFiState() {
+        let reading = wifiMonitor.readCurrentSignal()
+        currentWiFi = reading
+
+        if let ssid = reading?.ssid, !ssid.isEmpty {
+            let wasKnown = (heatMapStore.profiles[ssid] != nil)
+            heatMapStore.registerSeenSSID(ssid)
+            if selectedHeatMapSSID == nil {
+                selectedHeatMapSSID = ssid
+            }
+            if !wasKnown {
+                Self.saveHeatMapStore(heatMapStore)
+            }
+            maybeAutoSampleActiveRoom(reading: reading!)
+        } else if selectedHeatMapSSID == nil {
+            selectedHeatMapSSID = heatMapStore.sortedProfiles.first?.ssid
+        }
+    }
+
+    func selectHeatMapSSID(_ ssid: String) {
+        selectedHeatMapSSID = ssid
+        onUpdate?()
+    }
+
+    func addAndSelectSSID(_ ssid: String) {
+        let clean = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        heatMapStore.registerSeenSSID(clean)
+        selectedHeatMapSSID = clean
+        Self.saveHeatMapStore(heatMapStore)
+        onUpdate?()
+    }
+
+    func setSSIDOptIn(ssid: String, enabled: Bool) {
+        heatMapStore.setOptIn(ssid: ssid, enabled: enabled)
+        Self.saveHeatMapStore(heatMapStore)
+        onUpdate?()
+    }
+
+    func addAndSampleRoomSpot(ssid: String, name: String, x: Double, y: Double) {
+        guard heatMapStore.profiles[ssid]?.isOptedIn == true else { return }
+        wifiMonitor.refreshCoordinateOnceIfAuthorized()
+        let reading = wifiMonitor.readCurrentSignal()
+        currentWiFi = reading
+
+        let spot = heatMapStore.addSpot(
+            ssid: ssid,
+            name: name,
+            x: x,
+            y: y,
+            latitude: reading?.latitude,
+            longitude: reading?.longitude
+        )
+        recordMeasurement(ssid: ssid, spotID: spot.id, reading: reading, downloadMbps: nil)
+    }
+
+    func sampleActiveRoomSpot(ssid: String) {
+        guard let profile = heatMapStore.profiles[ssid],
+              profile.isOptedIn,
+              let spotID = profile.activeSpotID else {
+            return
+        }
+        wifiMonitor.refreshCoordinateOnceIfAuthorized()
+        let reading = wifiMonitor.readCurrentSignal()
+        currentWiFi = reading
+        recordMeasurement(ssid: ssid, spotID: spotID, reading: reading, downloadMbps: nil)
+    }
+
+    func moveRoomSpot(ssid: String, spotID: UUID, x: Double, y: Double) {
+        heatMapStore.moveSpot(ssid: ssid, spotID: spotID, x: x, y: y)
+        Self.saveHeatMapStore(heatMapStore)
+    }
+
+    func selectRoomSpot(ssid: String, spotID: UUID) {
+        heatMapStore.setActiveSpot(ssid: ssid, spotID: spotID)
+        Self.saveHeatMapStore(heatMapStore)
+        onUpdate?()
+    }
+
+    func deleteActiveRoomSpot(ssid: String) {
+        guard let spotID = heatMapStore.profiles[ssid]?.activeSpotID else { return }
+        heatMapStore.deleteSpot(ssid: ssid, spotID: spotID)
+        Self.saveHeatMapStore(heatMapStore)
+        onUpdate?()
+    }
+
+    private func startWiFiPollLoop() {
+        wifiPollTask?.cancel()
+        wifiPollTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, !self.suspendedForSleep else { break }
+                self.refreshWiFiState()
+                self.onUpdate?()
+            }
+        }
+    }
+
+    private func maybeAutoSampleActiveRoom(reading: WiFiSignalReading) {
+        guard let ssid = reading.ssid,
+              let profile = heatMapStore.profiles[ssid],
+              profile.isOptedIn,
+              let spotID = profile.activeSpotID else {
+            return
+        }
+        let now = Date()
+        if let last = lastAutoRoomSampleDate, now.timeIntervalSince(last) < 300 {
+            return
+        }
+        lastAutoRoomSampleDate = now
+        recordMeasurement(ssid: ssid, spotID: spotID, reading: reading, downloadMbps: nil, now: now)
+    }
+
+    private func recordSpeedResultIntoActiveRoomIfOptedIn(_ result: SpeedTestResult) {
+        guard let reading = wifiMonitor.readCurrentSignal(),
+              let ssid = reading.ssid,
+              let profile = heatMapStore.profiles[ssid],
+              profile.isOptedIn,
+              let spotID = profile.activeSpotID else {
+            return
+        }
+        recordMeasurement(ssid: ssid, spotID: spotID, reading: reading, downloadMbps: result.downloadMbps)
+    }
+
+    private func recordMeasurement(
+        ssid: String,
+        spotID: UUID,
+        reading: WiFiSignalReading?,
+        downloadMbps: Double?,
+        now: Date = Date()
+    ) {
+        let rssi = reading?.rssiDbm
+        let linkRate = reading?.linkRateMbps
+        let rtt = prediction.currentMs
+        let quality = WiFiHeatMapStore.computeQualityScore(
+            rssiDbm: rssi,
+            latencyMs: rtt,
+            downloadMbps: downloadMbps,
+            linkRateMbps: linkRate
+        )
+        let measurement = RoomMeasurement(
+            timestamp: now,
+            rssiDbm: rssi,
+            latencyMs: rtt,
+            downloadMbps: downloadMbps,
+            linkRateMbps: linkRate,
+            qualityScore: quality
+        )
+        let anomaly = heatMapStore.recordMeasurement(
+            ssid: ssid,
+            spotID: spotID,
+            measurement: measurement,
+            latitude: reading?.latitude,
+            longitude: reading?.longitude,
+            now: now
+        )
+        Self.saveHeatMapStore(heatMapStore)
+        if let anomaly {
+            dispatchAlert(.roomAnomaly(anomaly), isTestPreview: false)
+        }
+        onUpdate?()
     }
 
     private func startDataTimerLoop() {
@@ -439,21 +646,27 @@ final class MonitorController {
         }
 
         if let alert = outcome.alert {
-            dispatchAlert(alert, forceToast: false)
+            dispatchAlert(alert, isTestPreview: false)
         }
 
         onUpdate?()
     }
 
-    private func dispatchAlert(_ event: AlertEvent, forceToast: Bool) {
+    private func dispatchAlert(_ event: AlertEvent, isTestPreview: Bool) {
         let style = settings.alertStyle
         let sound = settings.soundEnabled
 
-        if forceToast || style.showsToast {
+        switch style {
+        case .floatingToast:
             hudToastController.show(event: event, soundEnabled: sound)
-        }
-        if style.showsSystemNotification {
-            notificationManager.deliver(event, soundEnabled: forceToast ? false : sound)
+        case .systemNotification:
+            notificationManager.deliverIfAuthorized(event, soundEnabled: sound) { [weak self] in
+                self?.hudToastController.show(event: event, soundEnabled: sound)
+            }
+        case .silent:
+            if isTestPreview {
+                hudToastController.show(event: event, soundEnabled: sound)
+            }
         }
     }
 
@@ -470,6 +683,30 @@ final class MonitorController {
     private static func saveSettings(_ settings: MonitorSettings) {
         if let data = try? JSONEncoder().encode(settings) {
             UserDefaults.standard.set(data, forKey: defaultsKey)
+        }
+    }
+
+    private static var heatMapFileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Tremor", isDirectory: true).appendingPathComponent("wifi-heatmap.json")
+    }
+
+    private static func loadHeatMapStore() -> WiFiHeatMapStore {
+        let url = heatMapFileURL
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode(WiFiHeatMapStore.self, from: data) else {
+            return WiFiHeatMapStore()
+        }
+        return decoded
+    }
+
+    private static func saveHeatMapStore(_ store: WiFiHeatMapStore) {
+        let url = heatMapFileURL
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(store) {
+            try? data.write(to: url, options: .atomic)
         }
     }
 
