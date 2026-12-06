@@ -55,6 +55,25 @@ open -a Tremor
 
 *(Alternatively, if macOS displays `"Tremor" Not Opened`, open **System Settings → Privacy & Security** and click **Open Anyway**.)*
 
+### Already Tried Installing & Hit an Error?
+
+- **Tried Homebrew earlier** (saw `Refusing to load cask ... from untrusted tap` or `"Tremor" Not Opened`, even if you clicked *Move to Trash*):
+
+  ```bash
+  brew update
+  brew trust splitwireml/tap 2>/dev/null || true
+  brew reinstall --cask --force splitwireml/tap/tremor
+  open -a Tremor
+  ```
+
+- **Downloaded the `.zip` directly** and saw `"Tremor" Not Opened`:
+  *(If you clicked **Move to Trash**, drag `Tremor.app` back into `/Applications` first.)*
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Tremor.app
+  open -a Tremor
+  ```
+
 ### Option 3: Build & Install from Source
 
 Requires Xcode Command Line Tools (`xcode-select --install`):
