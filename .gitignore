@@ -5,3 +5,6 @@ promo/build/
 *.iconset/
 .DS_Store
 xcuserdata/
+website/node_modules/
+website/dist/
+website/public/media/
