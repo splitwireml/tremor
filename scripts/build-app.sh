@@ -109,8 +109,13 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 EOF
 
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
-echo "==> Signing bundle (identity: $CODESIGN_IDENTITY)..."
-codesign --force --deep --sign "$CODESIGN_IDENTITY" "$APP_BUNDLE"
+echo "==> Clearing extended attributes and signing bundle (identity: $CODESIGN_IDENTITY)..."
+xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+if [ "$CODESIGN_IDENTITY" = "-" ]; then
+  codesign --force --deep --sign - "$APP_BUNDLE"
+else
+  codesign --force --deep --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$APP_BUNDLE"
+fi
 codesign --verify --deep --strict "$APP_BUNDLE"
 plutil -lint "$CONTENTS_DIR/Info.plist"
 

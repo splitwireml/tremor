@@ -20,6 +20,9 @@ jobs:
       - name: Validate SVG assets and Homebrew Cask syntax
         run: |
           ruby -c Casks/tremor.rb
+          if command -v brew >/dev/null 2>&1; then
+            brew ruby -e 'Cask::CaskLoader::FromContentLoader.new(File.read("Casks/tremor.rb")).load(config: nil) if defined?(Cask::CaskLoader::FromContentLoader)'
+          fi
           python3 -c "import xml.etree.ElementTree as ET; [ET.parse(p) for p in ('Assets/TremorIcon.svg','Assets/TremorAppIcon.svg')]"
 
       - name: Build and verify Tremor.app bundle

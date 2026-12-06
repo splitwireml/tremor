@@ -38,16 +38,22 @@
 ### Option 1: Homebrew Cask (Recommended)
 
 ```bash
-brew tap splitwireml/tap
-brew install --cask tremor
+brew install --cask splitwireml/tap/tremor
 open -a Tremor
 ```
 
-*(Or in one command: `brew install --cask splitwireml/tap/tremor`)*
+*(Using the fully-qualified `splitwireml/tap/tremor` cask name automatically taps and trusts it in Homebrew 7+, and clears macOS quarantine during installation. If you already ran `brew tap splitwireml/tap`, trust it once with `brew trust splitwireml/tap` and then run `brew install --cask tremor`.)*
 
 ### Option 2: Direct Download (GitHub Releases)
 
-Download `Tremor-0.1.0-macos.zip` from [GitHub Releases](https://github.com/splitwireml/tremor/releases/latest), unzip, and move `Tremor.app` into `/Applications`.
+Download `Tremor-0.1.0-macos.zip` from [GitHub Releases](https://github.com/splitwireml/tremor/releases/latest), unzip, move `Tremor.app` into `/Applications`, and clear macOS quarantine before first launch:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Tremor.app
+open -a Tremor
+```
+
+*(Alternatively, if macOS displays `"Tremor" Not Opened`, open **System Settings → Privacy & Security** and click **Open Anyway**.)*
 
 ### Option 3: Build & Install from Source
 
@@ -192,7 +198,7 @@ Build a universal (`arm64` + `x86_64`) release archive locally:
 ./scripts/package-release.sh --universal
 ```
 
-*(Optionally set `CODESIGN_IDENTITY="Developer ID Application: ..."` and notarize with `xcrun notarytool` for Gatekeeper-trusted distribution.)*
+*(Optionally set `CODESIGN_IDENTITY="Developer ID Application: ..."` along with `NOTARYTOOL_PROFILE` or `APPLE_ID` / `APPLE_TEAM_ID` / `APPLE_APP_SPECIFIC_PASSWORD` to sign with Hardened Runtime, notarize via `xcrun notarytool`, and staple automatically.)*
 
 ---
 

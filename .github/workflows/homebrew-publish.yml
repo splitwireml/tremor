@@ -33,9 +33,23 @@ jobs:
         run: |
           mkdir -p homebrew-tap/Casks
           sed \
-            -e "s/version \".*\"/version \"${{ inputs.version }}\"/" \
-            -e "s/sha256 .*/sha256 \"${{ inputs.sha256 }}\"/" \
+            -e "s/^  version \".*\"/  version \"${{ inputs.version }}\"/" \
+            -e "s/^  sha256 .*/  sha256 \"${{ inputs.sha256 }}\"/" \
             Casks/tremor.rb > homebrew-tap/Casks/tremor.rb
+          cat > homebrew-tap/README.md <<'EOF'
+          # splitwireml/homebrew-tap
+
+          Official Homebrew tap for [Tremor for macOS](https://github.com/splitwireml/tremor).
+
+          ## Install
+
+          ```bash
+          brew install --cask splitwireml/tap/tremor
+          open -a Tremor
+          ```
+
+          > **Note (Homebrew 7+):** Passing the fully-qualified `splitwireml/tap/tremor` name automatically taps and trusts the cask. If you tapped manually first (`brew tap splitwireml/tap`), run `brew trust splitwireml/tap` before `brew install --cask tremor`.
+          EOF
           ruby -c homebrew-tap/Casks/tremor.rb
 
       - name: Push Cask update to tap
@@ -43,6 +57,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/tremor.rb
-          git commit -m "tremor ${{ inputs.version }}"
-          git push
+          git add Casks/tremor.rb README.md
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+          else
+            git commit -m "tremor ${{ inputs.version }}"
+            git push
+          fi

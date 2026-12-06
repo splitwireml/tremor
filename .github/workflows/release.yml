@@ -29,9 +29,31 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Import Apple Developer ID certificate (optional)
+        if: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+        env:
+          P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/tremor-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          CERT_PATH="$RUNNER_TEMP/certificate.p12"
+          echo "$P12_BASE64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+
       - name: Build universal release archive
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY || '-' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
           ./scripts/package-release.sh --universal
           ZIP="dist/Tremor-${VERSION}-macos.zip"
@@ -52,6 +74,20 @@ jobs:
           name: Tremor v${{ steps.meta.outputs.version }}
           draft: true
           generate_release_notes: true
+          body: |
+            ### Install via Homebrew (Recommended)
+            ```bash
+            brew install --cask splitwireml/tap/tremor
+            open -a Tremor
+            ```
+            *(If you previously ran `brew tap splitwireml/tap`, run `brew trust splitwireml/tap && brew install --cask tremor`.)*
+
+            ### Direct Download
+            Unzip `Tremor-${{ steps.meta.outputs.version }}-macos.zip`, move `Tremor.app` to `/Applications`, and if macOS Gatekeeper prompts `"Tremor" Not Opened`, run:
+            ```bash
+            xattr -dr com.apple.quarantine /Applications/Tremor.app
+            open -a Tremor
+            ```
           files: |
             dist/Tremor-${{ steps.meta.outputs.version }}-macos.zip
             dist/Tremor-${{ steps.meta.outputs.version }}-macos.zip.sha256

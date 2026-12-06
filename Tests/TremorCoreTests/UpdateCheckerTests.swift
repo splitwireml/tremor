@@ -107,4 +107,34 @@ struct UpdateCheckerTests {
         #expect(decoded.alertStyle == .floatingToast)
         #expect(decoded.autoUpdateEnabled == true)
     }
+
+    @Test("Clears com.apple.quarantine recursively on staged app bundles")
+    func clearsQuarantineExtendedAttribute() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("tremor-quarantine-test-\(UUID().uuidString)", isDirectory: true)
+        let appDir = tempDir.appendingPathComponent("Tremor.app", isDirectory: true)
+        let macOSDir = appDir.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        let binURL = macOSDir.appendingPathComponent("Tremor")
+        try fm.createDirectory(at: macOSDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+        try Data("stub".utf8).write(to: binURL)
+
+        let setXattr = Process()
+        setXattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        setXattr.arguments = ["-w", "com.apple.quarantine", "0181;67500000;TremorTests;", appDir.path, binURL.path]
+        try setXattr.run()
+        setXattr.waitUntilExit()
+        #expect(setXattr.terminationStatus == 0)
+
+        #expect(UpdateVerifier.clearQuarantineAttribute(at: appDir))
+
+        let checkXattr = Process()
+        checkXattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        checkXattr.arguments = ["-p", "com.apple.quarantine", binURL.path]
+        checkXattr.standardOutput = FileHandle.nullDevice
+        checkXattr.standardError = FileHandle.nullDevice
+        try checkXattr.run()
+        checkXattr.waitUntilExit()
+        #expect(checkXattr.terminationStatus != 0)
+    }
 }

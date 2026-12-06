@@ -215,6 +215,23 @@ public enum UpdateVerifier {
         return true
     }
 
+    /// Removes `com.apple.quarantine` recursively so verified self-updates do not trigger Gatekeeper blocks on relaunch.
+    @discardableResult
+    public static func clearQuarantineAttribute(at bundleURL: URL) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        process.arguments = ["-dr", "com.apple.quarantine", bundleURL.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
     private struct GitHubReleaseDTO: Decodable {
         let tagName: String
         let htmlURL: String
@@ -375,6 +392,8 @@ public actor UpdateChecker {
                   bundleID == Self.expectedBundleIdentifier else {
                 throw UpdateError.invalidBundleSignatureOrIdentifier
             }
+
+            _ = UpdateVerifier.clearQuarantineAttribute(at: stagedApp)
 
             let signRc = try await runTool("/usr/bin/codesign", arguments: ["--verify", "--deep", "--strict", stagedApp.path])
             guard signRc == 0 else {

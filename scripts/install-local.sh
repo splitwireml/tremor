@@ -11,5 +11,6 @@ fi
 TARGET_APP="/Applications/Tremor.app"
 rm -rf "$TARGET_APP"
 ditto "$ROOT_DIR/dist/Tremor.app" "$TARGET_APP"
+xattr -dr com.apple.quarantine "$TARGET_APP" 2>/dev/null || true
 echo "Installed $TARGET_APP"
 echo "Launch with: open -a Tremor"

@@ -7,9 +7,45 @@ cask "tremor" do
   desc "Ultra-lightweight macOS menu bar network seismograph and signal drop predictor"
   homepage "https://github.com/splitwireml/tremor"
 
-  depends_on macos: ">= :ventura"
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on macos: :ventura
 
   app "Tremor.app"
+
+  # Clear quarantine on ad-hoc signed releases so Gatekeeper does not block launch ("Tremor" Not Opened).
+  if respond_to?(:preflight_steps)
+    preflight_steps do
+      run "/usr/bin/xattr",
+          args:         ["-dr", "com.apple.quarantine", "{{staged_path}}/Tremor.app"],
+          must_succeed: false,
+          print_stderr: false
+    end
+
+    postflight_steps do
+      run "/usr/bin/xattr",
+          args:         ["-dr", "com.apple.quarantine", "{{appdir}}/Tremor.app"],
+          must_succeed: false,
+          print_stderr: false
+    end
+  else
+    preflight do
+      system_command "/usr/bin/xattr",
+                     args:         ["-dr", "com.apple.quarantine", "#{staged_path}/Tremor.app"],
+                     must_succeed: false,
+                     print_stderr: false
+    end
+
+    postflight do
+      system_command "/usr/bin/xattr",
+                     args:         ["-dr", "com.apple.quarantine", "#{appdir}/Tremor.app"],
+                     must_succeed: false,
+                     print_stderr: false
+    end
+  end
 
   zap trash: [
     "~/Library/Application Support/Tremor",
