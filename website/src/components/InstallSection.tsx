@@ -204,6 +204,19 @@ export function InstallSection() {
               </div>
             )}
           </div>
+
+          <div className="mt-6 border-t border-white/10 pt-5 text-sm text-slate-400">
+            Having trouble installing?{' '}
+            <a
+              href={LINKS.troubleshooting}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-md font-medium text-emerald-400 transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              <span>Check out the detailed troubleshooting guide on GitHub</span>
+              <ArrowSquareOut size={14} weight="bold" />
+            </a>
+          </div>
         </motion.div>
       </div>
     </section>

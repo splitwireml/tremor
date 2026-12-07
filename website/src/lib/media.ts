@@ -10,4 +10,5 @@ export const LINKS = {
   cask: 'https://github.com/splitwireml/tremor/blob/main/Casks/tremor.rb',
   issues: 'https://github.com/splitwireml/tremor/issues',
   rawVideo: 'https://github.com/splitwireml/tremor/raw/main/promo/tremor-explainer-30s.mp4',
+  troubleshooting: 'https://github.com/splitwireml/tremor#already-tried-installing--hit-an-error',
 } as const;
