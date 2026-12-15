@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Check, Copy, DownloadSimple, ArrowSquareOut, TerminalWindow } from '@phosphor-icons/react';
 import { LINKS } from '../lib/media';
 
-type InstallTab = 'homebrew' | 'direct' | 'source';
+type InstallTab = 'app' | 'homebrew' | 'direct' | 'source';
 
 const HOMEBREW_CMD = `brew install --cask splitwireml/tap/tremor\nopen -a Tremor`;
 const HOMEBREW_FIX_CMD = `brew update\nbrew trust splitwireml/tap 2>/dev/null || true\nbrew reinstall --cask --force splitwireml/tap/tremor\nopen -a Tremor`;
@@ -74,7 +74,7 @@ function CodeBlock({
 }
 
 export function InstallSection() {
-  const [tab, setTab] = useState<InstallTab>('homebrew');
+  const [tab, setTab] = useState<InstallTab>('app');
   const [showFix, setShowFix] = useState(false);
 
   return (
@@ -112,6 +112,7 @@ export function InstallSection() {
           >
             {(
               [
+                ['app', 'Download app'],
                 ['homebrew', 'Homebrew'],
                 ['direct', 'Direct .zip'],
                 ['source', 'From Source'],
@@ -138,6 +139,25 @@ export function InstallSection() {
           </div>
 
           <div className="mt-6">
+            {tab === 'app' && (
+              <div className="space-y-5">
+                <a
+                  href={LINKS.dmg}
+                  className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-[#04120D] transition-all hover:bg-emerald-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 whitespace-nowrap"
+                >
+                  <DownloadSimple size={16} weight="bold" />
+                  <span>Download Tremor for Mac</span>
+                </a>
+                <ol className="list-decimal space-y-1.5 pl-5 text-sm text-slate-300">
+                  <li>Open <code className="font-mono text-slate-100">Tremor.dmg</code> and drag Tremor into Applications.</li>
+                  <li>Open Tremor from Applications.</li>
+                  <li>
+                    If macOS says &ldquo;Tremor&rdquo; Not Opened, go to System Settings &rarr; Privacy &amp; Security and click Open Anyway.
+                  </li>
+                </ol>
+              </div>
+            )}
+
             {tab === 'homebrew' && (
               <div>
                 <CodeBlock code={HOMEBREW_CMD} label="Homebrew install" />
