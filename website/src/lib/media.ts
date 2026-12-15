@@ -6,7 +6,7 @@ export function mediaUrl(path: string): string {
 export const LINKS = {
   repo: 'https://github.com/splitwireml/tremor',
   releases: 'https://github.com/splitwireml/tremor/releases/latest',
-  dmg: 'https://github.com/splitwireml/tremor/releases/latest/download/Tremor.dmg',
+  latestReleaseApi: 'https://api.github.com/repos/splitwireml/tremor/releases/latest',
   directZip: 'https://github.com/splitwireml/tremor/releases/download/v0.1.0/Tremor-0.1.0-macos.zip',
   cask: 'https://github.com/splitwireml/tremor/blob/main/Casks/tremor.rb',
   issues: 'https://github.com/splitwireml/tremor/issues',

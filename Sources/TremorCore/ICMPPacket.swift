@@ -123,17 +123,21 @@ public enum ICMPPacket {
             return nil
         }
 
-        let identifier =
-            (UInt16(icmp[icmp.index(start, offsetBy: 4)]) << 8) |
-            UInt16(icmp[icmp.index(start, offsetBy: 5)])
-        let sequence =
-            (UInt16(icmp[icmp.index(start, offsetBy: 6)]) << 8) |
-            UInt16(icmp[icmp.index(start, offsetBy: 7)])
-        let nonce =
-            (UInt32(icmp[icmp.index(start, offsetBy: 12)]) << 24) |
-            (UInt32(icmp[icmp.index(start, offsetBy: 13)]) << 16) |
-            (UInt32(icmp[icmp.index(start, offsetBy: 14)]) << 8) |
-            UInt32(icmp[icmp.index(start, offsetBy: 15)])
+        // Read bytes one at a time: a single long shift-and-or expression times out
+        // the Swift type checker on CI ("unable to type-check this expression").
+        func byte(_ offset: Int) -> UInt8 {
+            icmp[icmp.index(start, offsetBy: offset)]
+        }
+        func uint16(at offset: Int) -> UInt16 {
+            let high = UInt16(byte(offset))
+            let low = UInt16(byte(offset + 1))
+            return (high << 8) | low
+        }
+        let identifier: UInt16 = uint16(at: 4)
+        let sequence: UInt16 = uint16(at: 6)
+        let nonceHigh = UInt32(uint16(at: 12))
+        let nonceLow = UInt32(uint16(at: 14))
+        let nonce: UInt32 = (nonceHigh << 16) | nonceLow
 
         if let expectedNonce, nonce != expectedNonce {
             return nil

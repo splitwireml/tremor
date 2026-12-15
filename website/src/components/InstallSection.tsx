@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, Copy, DownloadSimple, ArrowSquareOut, TerminalWindow } from '@phosphor-icons/react';
 import { LINKS } from '../lib/media';
+import { useDownloadUrl } from '../lib/useDownloadUrl';
 
 type InstallTab = 'app' | 'homebrew' | 'direct' | 'source';
 
@@ -75,6 +76,7 @@ function CodeBlock({
 
 export function InstallSection() {
   const [tab, setTab] = useState<InstallTab>('app');
+  const download = useDownloadUrl();
   const [showFix, setShowFix] = useState(false);
 
   return (
@@ -142,14 +144,18 @@ export function InstallSection() {
             {tab === 'app' && (
               <div className="space-y-5">
                 <a
-                  href={LINKS.dmg}
+                  href={download.url}
                   className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-[#04120D] transition-all hover:bg-emerald-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 whitespace-nowrap"
                 >
                   <DownloadSimple size={16} weight="bold" />
                   <span>Download Tremor for Mac</span>
                 </a>
                 <ol className="list-decimal space-y-1.5 pl-5 text-sm text-slate-300">
-                  <li>Open <code className="font-mono text-slate-100">Tremor.dmg</code> and drag Tremor into Applications.</li>
+                  <li>
+                    {download.isDmg
+                      ? 'Open Tremor.dmg and drag Tremor into Applications.'
+                      : 'Open the downloaded file and move Tremor into Applications.'}
+                  </li>
                   <li>Open Tremor from Applications.</li>
                   <li>
                     If macOS says &ldquo;Tremor&rdquo; Not Opened, go to System Settings &rarr; Privacy &amp; Security and click Open Anyway.

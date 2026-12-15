@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/License-MIT-334155?style=for-the-badge" alt="MIT License" />
   </p>
   <p>
-    <a href="https://github.com/splitwireml/tremor/releases/latest/download/Tremor.dmg"><strong>⬇ Download Tremor for Mac (.dmg)</strong></a>
+    <a href="https://github.com/splitwireml/tremor/releases/latest"><strong>⬇ Download Tremor for Mac</strong></a>
   </p>
 </div>
 
@@ -40,7 +40,7 @@
 
 ### Option 1: Download the app (easiest)
 
-1. [Download Tremor.dmg](https://github.com/splitwireml/tremor/releases/latest/download/Tremor.dmg).
+1. Download `Tremor.dmg` from the [latest release](https://github.com/splitwireml/tremor/releases/latest).
 2. Open it and drag **Tremor** into **Applications**.
 3. Open Tremor from Applications. If macOS says `"Tremor" Not Opened`, open **System Settings → Privacy & Security** and click **Open Anyway**.
 

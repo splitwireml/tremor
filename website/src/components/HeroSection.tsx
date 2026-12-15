@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Play, Pulse, Warning, Siren } from '@phosphor-icons/react';
+import { DownloadSimple, Play, Pulse, Warning, Siren } from '@phosphor-icons/react';
 import { mediaUrl } from '../lib/media';
+import { useDownloadUrl } from '../lib/useDownloadUrl';
 
 type TelemetryState = 'stable' | 'tremor' | 'drop';
 
@@ -92,11 +93,13 @@ export function HeroSection() {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3.5">
+              <DownloadButton />
+
               <a
                 href="#install"
-                className="inline-flex items-center justify-center rounded-full bg-emerald-500 px-6 py-3 text-sm font-semibold text-[#04120D] transition-all hover:bg-emerald-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 whitespace-nowrap"
+                className="inline-flex items-center justify-center rounded-full border border-white/15 bg-white/[0.03] px-6 py-3 text-sm font-medium text-slate-100 transition-all hover:border-white/30 hover:bg-white/[0.06] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 whitespace-nowrap"
               >
-                Install for macOS
+                Other ways to install
               </a>
 
               <a
@@ -207,5 +210,18 @@ export function HeroSection() {
         </div>
       </div>
     </section>
+  );
+}
+
+function DownloadButton() {
+  const download = useDownloadUrl();
+  return (
+    <a
+      href={download.url}
+      className="inline-flex items-center justify-center gap-2 rounded-full bg-emerald-500 px-6 py-3 text-sm font-semibold text-[#04120D] transition-all hover:bg-emerald-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 whitespace-nowrap"
+    >
+      <DownloadSimple size={16} weight="bold" />
+      Download for Mac
+    </a>
   );
 }
