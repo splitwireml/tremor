@@ -34,12 +34,35 @@ if [ "${CODESIGN_IDENTITY:--}" != "-" ]; then
   fi
 fi
 
+# Drag-to-install disk image for people who don't use Homebrew.
+# The name has no version so README/site links can use releases/latest/download/Tremor.dmg.
+DMG_PATH="$ROOT_DIR/dist/Tremor.dmg"
+DMG_STAGING="$ROOT_DIR/dist/dmg-staging"
+echo "==> Building $DMG_PATH..."
+rm -rf "$DMG_STAGING" "$DMG_PATH"
+mkdir -p "$DMG_STAGING"
+ditto "$APP_BUNDLE" "$DMG_STAGING/Tremor.app"
+ln -s /Applications "$DMG_STAGING/Applications"
+hdiutil create -volname "Tremor" -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"
+rm -rf "$DMG_STAGING"
+
+if [ "${CODESIGN_IDENTITY:--}" != "-" ]; then
+  codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$DMG_PATH"
+  if [ "${#NOTARY_ARGS[@]}" -gt 0 ]; then
+    echo "==> Notarizing $DMG_PATH..."
+    xcrun notarytool submit "$DMG_PATH" "${NOTARY_ARGS[@]}" --wait
+    xcrun stapler staple "$DMG_PATH"
+  fi
+fi
+shasum -a 256 "$DMG_PATH" > "${DMG_PATH}.sha256"
+
 SHA256="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
 
 echo ""
 echo "==> Packaged release archive:"
 echo "    Archive: $ZIP_PATH"
 echo "    SHA256:  $SHA256"
+echo "    Disk image: $DMG_PATH"
 echo ""
 echo "Update Casks/tremor.rb with:"
 echo "  version \"$VERSION\""

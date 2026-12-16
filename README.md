@@ -8,6 +8,9 @@
     <img src="https://img.shields.io/badge/Native%20Swift%20%C2%B7%20~18%20MB%20RAM-1E293B?style=for-the-badge" alt="Native Swift ~18 MB RAM" />
     <img src="https://img.shields.io/badge/License-MIT-334155?style=for-the-badge" alt="MIT License" />
   </p>
+  <p>
+    <a href="https://github.com/splitwireml/tremor/releases/latest"><strong>⬇ Download Tremor for Mac</strong></a>
+  </p>
 </div>
 
 <p align="center">
@@ -35,7 +38,13 @@
 
 **Requirements:** macOS 13 (Ventura) or newer.
 
-### Option 1: Homebrew Cask (Recommended)
+### Option 1: Download the app (easiest)
+
+1. Download `Tremor.dmg` from the [latest release](https://github.com/splitwireml/tremor/releases/latest).
+2. Open it and drag **Tremor** into **Applications**.
+3. Open Tremor from Applications. If macOS says `"Tremor" Not Opened`, open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+### Option 2: Homebrew Cask (for Terminal users)
 
 ```bash
 brew install --cask splitwireml/tap/tremor
@@ -44,7 +53,7 @@ open -a Tremor
 
 *(Using the fully-qualified `splitwireml/tap/tremor` cask name automatically taps and trusts it in Homebrew 7+, and clears macOS quarantine during installation. If you already ran `brew tap splitwireml/tap`, trust it once with `brew trust splitwireml/tap` and then run `brew install --cask tremor`.)*
 
-### Option 2: Direct Download (GitHub Releases)
+### Option 3: Direct .zip Download (GitHub Releases)
 
 Download `Tremor-0.1.0-macos.zip` from [GitHub Releases](https://github.com/splitwireml/tremor/releases/latest), unzip, move `Tremor.app` into `/Applications`, and clear macOS quarantine before first launch:
 
